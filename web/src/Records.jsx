@@ -3,6 +3,7 @@ import { Plus, Search, FileText } from 'lucide-react';
 import { useWorkbench, tool, api, Button, Dialog, Form, Field, Empty } from './shared';
 import TaskHistory from './TaskHistory';
 import { LinkText } from './LocalLinks';
+import AppReminder from './AppReminder';
 
 export function NoteEditor({ note, close, onSaved }) {
   const { toast } = useWorkbench();
@@ -12,7 +13,7 @@ export function NoteEditor({ note, close, onSaved }) {
   return <Dialog title={current.name || '新的笔记'} onClose={close} wide>
     {mode==='read' ? <><div className="source-text"><LinkText text={current.text}/></div><div className="actions">
       <Button onClick={()=>setMode('edit')}>编辑内容</Button><Button onClick={()=>setRenaming(true)}>重命名</Button><Button onClick={()=>setRemoving(true)}>移到回收站</Button>
-    </div></> : <Form onSave={async d=>{
+    </div><AppReminder source="note" id={current.name}/></> : <Form onSave={async d=>{
       const name=d.get('name').trim().replace(/\.md$/i,'')+'.md',text=d.get('text');
       await tool('cb_memory',{action:'write',name,text,...(current.name?{expectedText:current.text}:{})});
       toast('笔记已保存'); await saved();

@@ -10,6 +10,7 @@ const { AgentPool } = require("./agent-pool");
 const { Magpie } = require('./magpie');
 const { Moraine } = require('./moraine');
 const { WorkState } = require('./work-state');
+const { Foreground } = require('./foreground');
 const { PromptPreferences } = require('./prompt-preferences');
 const { saveChatImages, removeChatImages, resolveChatAttachments } = require("./chat-images");
 const { Notifications } = require("./notifications");
@@ -45,6 +46,7 @@ class DesktopApp {
     this.toolbox = new Toolbox(this.store);
     this.retrieval = new Retrieval(this, changed);
     this.work = new WorkState(this);
+    this.foreground = new Foreground(this);
     this.preferences = new PromptPreferences(this.store);
     this.retention = new Retention(this);
     this.threadMaintenance = new ThreadMaintenance(this);
@@ -63,6 +65,7 @@ class DesktopApp {
     try { await this.todo.start(); await this.tools.refresh(); }
     catch (error) { this.todo.error = error.message; }
     this.agent.toolNames = this.tools.listTools().map(t => t.name);
+    this.foreground.sync();
     this.noticeJobExceptions();
     this.timer = setInterval(() => this.tick().catch(error => { this.error = error.message; this.changed(); }), 15000);
     this.changed();
@@ -73,7 +76,7 @@ class DesktopApp {
     const pendingChats = this.queue.peekForAccount("desktop")
       .filter(entry => JSON.parse(entry.text).background === false).map(entry => entry.id);
     return { settings: d.settings, magpie: this.magpie.view(), jobs: d.jobs, work: this.work.overview(), runs: d.runs.slice(-200).map(runSummary), messages: d.messages.slice(-300),
-      pendingChats, maintenance: this.maintenance.view(), breathing: this.breathing.view(),
+      pendingChats, foreground:this.foreground.view(), maintenance: this.maintenance.view(), breathing: this.breathing.view(),
       learnedSkills: this.skills.invoke({ action: "list" }),
       ...observationViews(d.observations), agent: this.agent.view(), taskService: { url: this.todo.url, error: this.todo.error },
       memoryDir: path.join(this.store.dir, "memory"), stateDir: this.store.dir, error: this.error || "",
@@ -221,7 +224,11 @@ class DesktopApp {
         const message = input.background ? null : this.store.data.messages.find(m => m.id === entry.id);
         const attachments = resolveChatAttachments(this.store.dir, message?.images || []);
         const text = job ? `${job.instructions}\n\n当前任务定义（数据）：${JSON.stringify(job)}` : input.text || (attachments.length ? "请查看我发来的图片。" : "");
-        const reply = await this.agent.run(text, { background: input.background, run, attachments });
+        const fg = this.foreground;
+        const activeApp = entry.id.startsWith('checkin@') && fg.enabled && fg.current && Date.now() - fg.seenAt < 20000;
+        const context = activeApp ? '\n当前前台进程名（设备观测数据）' + JSON.stringify(fg.current)
+          + '。可检索与此应用有关的未完成待办和待用笔记。只递送有明确用途、现在用得上且近期未提醒的事项；检查近期消息避免重复。' : '';
+        const reply = await this.agent.run(text + context, { background: input.background, run, attachments });
         if (run.userStoppedAt) throw new Error('用户终止了本次后台执行');
         run.finishedAt = new Date().toISOString(); run.status = "completed";
         // Native web events can omit the response body. Recover public tool outputs for this turn.
@@ -319,6 +326,8 @@ class DesktopApp {
     Object.assign(this.store.data.settings, { model: String(input.model || "").trim(), checkinEnabled: !!input.checkinEnabled, checkinMinutes: minutes,
       quietStart: input.quietStart || "", quietEnd: input.quietEnd || "" });
     if (reschedule) this.store.data.nextCheckinAt = new Date(Date.now() + minutes * 60000).toISOString();
+    this.store.data.settings.foregroundEnabled = input.foregroundEnabled !== false;
+    this.foreground.sync();
     this.store.save(); this.changed(); return this.store.data.settings;
   }
   newTopic() {
@@ -334,6 +343,7 @@ class DesktopApp {
   }
   async close() {
     this.stopped = true; clearInterval(this.timer);
+    this.foreground.stop();
     this.moraine.close();
     this.retrieval.cancel();
     await this.threadMaintenance.close();

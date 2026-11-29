@@ -5,6 +5,7 @@ import TaskHistory, { completionAuthor } from './TaskHistory';
 import { Connections } from './Search';
 import { LinkText } from './LocalLinks';
 import TaskDateFields from './TaskDateFields';
+import AppReminder from './AppReminder';
 
 export function TaskEditor({ task, close }) {
   const { refreshTasks, toast, openGuide } = useWorkbench();
@@ -24,6 +25,7 @@ export function TaskEditor({ task, close }) {
     {removing&&<Dialog title="移到回收站" onClose={()=>setRemoving(false)}><p>将「{titleOf(task)}」移到 OpenTodo 回收站，可在完整看板恢复。</p><Button onClick={async()=>{
       await api('tasks/trash',{id:task.id,expected:task});close();await refreshTasks();toast('已移到回收站');
     }}>确认移入</Button></Dialog>}
+    <AppReminder source="task" id={task.id}/>
     <Connections sourceRef={`task:${task.id}`} title={titleOf(task)} onChat={close}/><h3>完成与更正记录</h3><TaskHistory taskId={task.id}/></Dialog>;
 }
 export default function Tasks() {

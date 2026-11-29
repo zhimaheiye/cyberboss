@@ -40,11 +40,12 @@ export default function WorkDetail({ jobId, close }) {
       </section>
       <section><div className="section-heading"><h3>哪些变化触发跟进</h3><Button onClick={() => setEditing(!editing)}>{editing ? '收起' : '添加来源'}</Button></div>
         <p className="hint">首次读取建立基线，之后每分钟检查变化。外部事件由连接的工具或程序推送。</p>
-        {data.subscriptions.map(s => <article className="work-subscription" key={s.id}><strong>{{reference:'工作台记录',file:'本地文件',event:'外部事件'}[s.kind]}</strong><p className="preserve-lines">{s.target}</p>{s.condition && <p>跟进要求：{s.condition}</p>}<small>上次检查 {fmt(s.checkedAt)}</small>{s.error && <div className="alert error">{s.error}</div>}
+        {data.subscriptions.map(s => <article className="work-subscription" key={s.id}><strong>{s.kind==='event'&&s.target.startsWith('foreground:')?'前台应用':{reference:'工作台记录',file:'本地文件',event:'外部事件'}[s.kind]}</strong><p className="preserve-lines">{s.target.replace(/^foreground:/,'')}</p>{s.condition && <p>跟进要求：{s.condition}</p>}<small>上次检查 {fmt(s.checkedAt)}</small>{s.error && <div className="alert error">{s.error}</div>}
           <Button onClick={async () => { await api('work', { ...s, action:'subscribe', enabled:!s.enabled }); await load(); await refresh(); }}>{s.enabled ? '停用' : '启用'}</Button></article>)}
         {editing && <Form submit="添加订阅" onSave={async d => { await api('work', { action:'subscribe', jobId, kind, target:d.get('target'), condition:d.get('condition') }); await load(); await refresh(); setEditing(false); }}>
-          <Field label="来源类型"><select value={kind} onChange={e => {setKind(e.target.value);setTarget('');}}><option value="reference">工作台记录</option><option value="file">本地文本文件</option><option value="event">外部事件</option></select></Field>
-          <Field label={kind === 'file' ? '单个文件的绝对路径' : kind === 'event' ? '事件来源名称' : '工作台记录'}><div className="input-action"><input name="target" value={target} onChange={e=>setTarget(e.target.value)} required/>{kind==='reference'&&<Button onClick={()=>setChoosing(true)}>搜索选择</Button>}</div></Field>
+          <Field label="来源类型"><select value={kind} onChange={e => {setKind(e.target.value);setTarget('');}}><option value="reference">工作台记录</option><option value="file">本地文本文件</option><option value="event">外部事件</option>{state.foreground?.supported&&<option value="foreground">前台应用</option>}</select></Field>
+          <Field label={kind === 'foreground' ? '应用进程名（每天首次匹配时触发）' : kind === 'file' ? '单个文件的绝对路径' : kind === 'event' ? '事件来源名称' : '工作台记录'}><div className="input-action"><input name="target" list={kind==='foreground'?'work-app-names':undefined} value={target} onChange={e=>setTarget(e.target.value)} required/>{kind==='reference'&&<Button onClick={()=>setChoosing(true)}>搜索选择</Button>}</div></Field>
+          {kind==='foreground'&&<datalist id="work-app-names">{state.foreground?.recent.map(name=><option key={name} value={name}/>)}</datalist>}
           <Field label="变化后需要跟进什么"><textarea name="condition" rows={2} maxLength={2000}/></Field></Form>}
       </section>
       {latest && <section><h3>最近执行</h3><RunProgress run={latest}/></section>}

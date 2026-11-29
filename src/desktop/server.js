@@ -103,7 +103,9 @@ async function startDesktop(config) {
           case '/api/notes/manage':
             if (auth) throw new Error('请通过工作台管理笔记');
             if (!['rename','trash'].includes(body.action)) throw new Error('未知笔记操作');
-            result = app.toolbox.manageNote(body); break;
+            result = app.toolbox.manageNote(body);
+            app.foreground.move('note',body.name,body.action === 'rename' ? result.name : null);
+            break;
           case '/api/moraine':
             if (auth) throw new Error('请在工作台设置页管理 Moraine');
             if (body.action === 'start') { app.moraine.start(); result = app.moraine.view(); }
@@ -172,6 +174,7 @@ async function startDesktop(config) {
           case '/api/tasks/trash':
             if (auth) throw new Error('请通过工作台编辑待办');
             result = await app.taskHistory.edit(body, url.pathname.endsWith('/trash'));
+            if (url.pathname.endsWith('/trash')) app.foreground.move('task',body.id,null);
             app.taskRevision++; app.retrieval.sources.invalidateTasks(); break;
           case "/api/jobs/undo-today":
             if (auth) throw new Error('请通过工作台撤销当天确认');

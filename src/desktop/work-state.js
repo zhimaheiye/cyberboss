@@ -68,7 +68,9 @@ class WorkState {
     const old = args.id ? subscriptions.find(s => s.id === args.id && s.jobId === args.jobId) : null;
     if (args.id && !old) throw new Error('订阅不存在');
     if (old && Number(args.version) !== old.version) throw new Error('订阅已变化，请刷新后再保存');
-    const kind = args.kind || old?.kind, target = text(args.target || old?.target, 1000);
+    const foreground = args.kind === 'foreground';
+    const kind = foreground ? 'event' : args.kind || old?.kind;
+    const target = foreground ? 'foreground:' + require('./foreground').appName(args.target) : text(args.target || old?.target, 1000);
     if (!['reference', 'file', 'event'].includes(kind) || !target) throw new Error('请选择订阅类型并填写来源');
     if (kind === 'reference' && target === `job:${encodeURIComponent(args.jobId)}`) throw new Error('不能订阅事项自身的进展，以免每次执行再次触发');
     if (kind === 'file' && !path.isAbsolute(target)) throw new Error('请填写单个本地文件的绝对路径');
