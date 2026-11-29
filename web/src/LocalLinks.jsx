@@ -15,14 +15,15 @@ export function WorkspaceLink({ href, children, ...props }) {
   return safe ? <a {...props} href={safe} target={local ? undefined : '_blank'} rel="noreferrer noopener">{children}</a> : <span>{children}</span>;
 }
 function pieces(text) {
-  const pattern = /(?:obsidian:\/\/open\?|https?:\/\/)[^\s<>"'`\[\]()，。；！？）】》]+/gi;
+  const pattern = /(?:obsidian:\/\/open\?|https?:\/\/)[^\s<>"'`\[\]()，。；！？）】》]+|\/api\/chat-image\?id=[a-f0-9-]{36}\.(?:png|jpg|webp)\b/gi;
   const parts = []; let offset = 0;
   for (const match of String(text).matchAll(pattern)) {
     if (!safeHref(match[0])) continue;
     parts.push({ text: text.slice(offset, match.index) });
-    const url = new URL(match[0]);
+    const url = new URL(match[0], window.location.origin);
     const file = url.protocol === 'obsidian:' ? url.searchParams.get('file') || url.searchParams.get('path') : null;
-    parts.push({ text: file ? `在 Obsidian 中打开「${file}」` : match[0], href: match[0] });
+    const image = url.origin === window.location.origin && url.pathname === '/api/chat-image';
+    parts.push({ text: image ? '查看原图' : file ? `在 Obsidian 中打开「${file}」` : match[0], href: match[0] });
     offset = match.index + match[0].length;
   }
   parts.push({ text: text.slice(offset) }); return parts;

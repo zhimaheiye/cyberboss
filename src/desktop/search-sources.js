@@ -55,7 +55,7 @@ class SearchSources {
         if (source === 'event') for (const e of d.observations) push(source, e.id, e.text.slice(0, 60), `${e.text}\n记录分类：${observationKind(e) === 'execution' ? 'Agent 执行记录' : '生活观察'}\n来源：${e.source}\n依据类型：${e.evidence}`, e.observedAt, 'timeline');
         if (source === 'event') for (const e of d.workEvents || []) push(source, `work-${e.id}`, d.jobs.find(j => j.id === e.jobId)?.title || '托管事项事件',
           JSON.stringify({ kind: e.kind, actor: e.actor, source: e.source, data: e.data, progress: e.progress, outcome: e.outcome }), e.createdAt, 'jobs');
-        if (source === 'chat') for (const m of d.messages) push(source, m.id, `${m.role} · ${m.kind || '对话'}`, [m.text, ...(m.images || []).map(i => `图片附件：${i.name || i.id}（仅附件名称参与文本检索）`)].filter(Boolean).join('\n'), m.createdAt, 'chat');
+        if (source === 'chat') for (const m of d.messages) push(source, m.id, `${m.role} · ${m.kind || '对话'}`, [m.text, ...(m.images || []).filter(i=>i.retention!=='temporary').map(i => `图片附件：${i.name || i.id}`)].filter(Boolean).join('\n'), m.createdAt, 'chat');
         if (source === 'note') {
           const dir = path.join(a.store.dir, 'memory');
           for (const name of fs.readdirSync(dir).filter(n => n.endsWith('.md'))) push(source, name, name, fs.readFileSync(path.join(dir, name), 'utf8'), fs.statSync(path.join(dir, name)).mtime.toISOString(), 'memory');

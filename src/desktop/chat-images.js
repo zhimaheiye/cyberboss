@@ -73,4 +73,4 @@ function resolveChatAttachments(dir, images) {
   });
 }
 
-module.exports = { CHAT_BODY_LIMIT, saveChatImages, removeChatImages, readChatImage, resolveChatAttachments };
+module.exports = { CHAT_BODY_LIMIT, saveChatImages, removeChatImages, readChatImage, resolveChatAttachments, imagePath };

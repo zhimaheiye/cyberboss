@@ -5,6 +5,7 @@ import remarkGfm from 'remark-gfm';
 import RunProgress from './RunProgress';
 import ReminderActions from './ReminderActions';
 import MessageSave from './MessageSave';
+import ImageMaterialActions from './ImageMaterialActions';
 import { safeHref, WorkspaceLink, remarkWorkspaceLinks } from './LocalLinks';
 import { ArrowUp, ArrowDown, Paperclip, Square, Copy, X, Sparkles, Bell, LoaderCircle } from 'lucide-react';
 import { api, Button, Form, Field, fmt, labels, useWorkbench, Empty } from './shared';
@@ -27,7 +28,7 @@ function convertMessage(message) {
   return { id: message.id, role: message.role === 'system' ? 'assistant' : message.role,
     content: [{ type: 'text', text: message.text || '' }], createdAt: new Date(message.createdAt),
     ...(message.role !== 'user' ? { status: message.streaming ? { type: 'running' } : { type: 'complete', reason: 'stop' } } : {}),
-    attachments: message.role === 'user' ? (message.images || []).map(image => ({ id: image.id, name: image.name, type: 'image', status: { type: 'complete' }, content: [{ type: 'image', image: `/api/chat-image?id=${encodeURIComponent(image.id)}` }] })) : [],
+    attachments: message.role === 'user' ? (message.images || []).filter(i=>!i.expiredAt).map(image => ({ id: image.id, name: image.name, type: 'image', status: { type: 'complete' }, content: [{ type: 'image', image: `/api/chat-image?id=${encodeURIComponent(image.id)}` }] })) : [],
     metadata: { custom: { kind: message.kind, delivery: message.delivery, streaming: message.streaming } },
   };
 }
@@ -62,8 +63,9 @@ function Message() {
       </div>
       {run&&run.status!=='running'&&<><Button className="text-button" onClick={()=>setShowRun(!showRun)}>{showRun?'收起':'查看'}执行过程 · {run.steps?.length||0} 步</Button>{showRun&&<RunProgress run={run} expanded showLatestUpdate={false}/>}</>}
       {meta.delivery && <small className="delivery">{meta.delivery}</small>}
+      {user && original?.images?.length>0 && <ImageMaterialActions message={original}/>}
       {original&&['proactive','reminder'].includes(meta.kind)&&<ReminderActions message={original}/>}
-      {!meta.streaming && original?.text && <MessageSave message={original}/>}
+      {!meta.streaming && original && (original.text || original.images?.some(i=>!i.expiredAt)) && <MessageSave message={original}/>}
       {!meta.streaming && <ActionBarPrimitive.Root className="message-actions"><ActionBarPrimitive.Copy className="icon-button" title="复制消息" aria-label="复制消息"><Copy size={14}/></ActionBarPrimitive.Copy></ActionBarPrimitive.Root>}
     </div>
   </MessagePrimitive.Root>;

@@ -1,10 +1,11 @@
 const { observationKind } = require('./observations');
+const { temporaryCandidates, expireImages } = require('./image-materials');
 const DAY = 86400000;
 const ref = (type, id) => `${type}:${encodeURIComponent(id)}`;
 
 class Retention {
   constructor(app) { this.app = app; }
-  data() { return { enabled: true, keepDays: 7, history: [], ...this.app.store.data.retention }; }
+  data() { return { enabled: true, keepDays: 7, imageDays:7, history: [], ...this.app.store.data.retention }; }
   view() {
     const data = this.data();
     return { ...data, nextCheckAt: data.enabled ? data.requestedAt || (data.lastCheckedAt
@@ -13,7 +14,9 @@ class Retention {
   configure(input) {
     const days = Number(input.keepDays);
     if (!Number.isInteger(days) || days < 1 || days > 365) throw new Error('保留天数需为 1～365 的整数');
-    this.app.store.data.retention = { ...this.data(), enabled: input.enabled === true, keepDays: days,
+    const imageDays = Number(input.imageDays ?? this.data().imageDays);
+    if (!Number.isInteger(imageDays) || imageDays < 1 || imageDays > 365) throw new Error('临时图片保留天数需为 1～365 的整数');
+    this.app.store.data.retention = { ...this.data(), enabled: input.enabled === true, keepDays: days, imageDays,
       requestedAt: input.enabled === true ? new Date().toISOString() : null };
     this.app.store.save(); this.app.changed(); return this.view();
   }
@@ -80,8 +83,9 @@ class Retention {
       item.runs++; if (r.createdAt < item.firstAt) item.firstAt = r.createdAt; if (r.finishedAt > item.lastAt) item.lastAt = r.finishedAt;
       byJob.set(key, item);
     }
-    return { runIds, observationIds: new Set(observations.map(o => o.id)), workEventIds: new Set(workEvents.map(e => e.id)), refs,
-      summary: { runs: removable.length, observations: observations.length, workEvents: workEvents.length,
+    const images = temporaryCandidates(app,now-policy.imageDays*DAY);
+    return { runIds, observationIds: new Set(observations.map(o => o.id)), workEventIds: new Set(workEvents.map(e => e.id)), refs, images,
+      summary: { runs: removable.length, observations: observations.length, workEvents: workEvents.length, images:images.length,
         vectors: Object.values(app.retrieval.index.rows).filter(row => refs.has(row.ref)).length,
         byJob: [...byJob.values()], cutoff: new Date(cutoff).toISOString() } };
   }
@@ -97,12 +101,13 @@ class Retention {
       // Prune derived data first. If saving originals fails, their arrays are
       // restored; missing vectors can be recreated by normal indexing.
       const vectors = app.retrieval.removeRefs(plan.refs);
+      expireImages(app.store.dir,plan.images,at);
       d.runs = d.runs.filter(r => !plan.runIds.has(r.id));
       d.observations = d.observations.filter(o => !plan.observationIds.has(o.id));
       d.workEvents = (d.workEvents || []).filter(e => !plan.workEventIds.has(e.id));
       const summary = { ...plan.summary, vectors, at };
       d.retention = { ...policy, lastCheckedAt: at, requestedAt: null, error: '',
-        ...(summary.runs ? { lastCleanupAt: at, lastSummary: summary,
+        ...(summary.runs || summary.images ? { lastCleanupAt: at, lastSummary: summary,
           history: [...policy.history, summary].slice(-30),
           totals: { runs: (policy.totals?.runs || 0) + summary.runs,
             observations: (policy.totals?.observations || 0) + summary.observations,

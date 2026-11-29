@@ -105,6 +105,12 @@ async function startDesktop(config) {
             if (!['rename','trash'].includes(body.action)) throw new Error('未知笔记操作');
             result = app.toolbox.manageNote(body);
             app.foreground.move('note',body.name,body.action === 'rename' ? result.name : null);
+            for (const message of app.store.data.messages) for (const image of message.images || []) {
+              if (image.noteName !== body.name) continue;
+              if (body.action === 'rename') image.noteName = result.name;
+              else { delete image.noteName; delete image.retention; }
+            }
+            app.store.save();
             break;
           case '/api/moraine':
             if (auth) throw new Error('请在工作台设置页管理 Moraine');

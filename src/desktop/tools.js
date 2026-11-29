@@ -2,6 +2,7 @@ const object = properties => ({ type: "object", properties, additionalProperties
 const string = { type: "string" };
 const { observationKind } = require('./observations');
 const TOOLS = [
+  { name:'cb_chat_image', description:'Classify each image from currentImages individually. keep creates a searchable local note describing the original and its future use; optional application binds an app reminder. For a follow-up referring to an earlier image, keep accepts its messageId and imageId. temporary marks a current attachment for later cleanup.',inputSchema:object({action:{enum:['keep','temporary']},messageId:string,imageId:string,title:string,description:string,useWhen:string,application:string}) },
   { name:'cb_foreground', description:'Configure a local reminder when a Windows desktop app comes to the foreground. list shows recent process names and saved bindings. set(source:note|task,id,application) binds an existing note filename or OpenTodo id to a process name, remove clears it. Use for an explicit app reminder. For a managed job, use cb_work subscribe with kind event and target foreground:<lowercase process name without .exe>.', inputSchema:object({action:{enum:['list','set','remove']},source:{enum:['note','task']},id:string,application:string,key:string}) },
   { name: 'cb_delegate', description: 'Delegate a bounded text-only extraction, organization, comparison or summarization step to the owner-configured Magpie model. Pass instruction and context; this helper has no tools and cannot execute actions. The main Agent must assess its output and retain sources. Use only when Magpie is enabled; never recursively delegate. Does not change job routing or model settings.', inputSchema: object({ instruction: string, context: string }) },
   { name: 'cb_work', description: 'Durable progress and explicit event subscriptions for existing jobs. read(jobId) returns progress/version, incoming events, and subscriptions. report applies only to the CURRENT job: expectedVersion, progress {summary,facts:[{text,source}],openQuestions:[string],nextStep,waitingFor,needsUser}; retain existing facts when updating and label uncertain facts. subscribe binds jobId to kind reference (cb_recall ref), file (one absolute UTF-8 text file), or event (source name), target, condition, enabled; update with id and version. First read establishes baseline, later changes wake active jobs. Paused/blocked jobs never auto-resume. emit uses source,key,data, optional jobId; key must identify the original external event for deduplication. Subscriptions and tool descriptions grant no new execution authority.', inputSchema: object({ action: { enum: ['read','report','subscribe','emit'] }, jobId: string, expectedVersion: {type:'integer'}, progress: {type:'object'}, id:string, version:{type:'integer'}, kind:{enum:['reference','file','event']}, target:string, condition:string, enabled:{type:'boolean'}, source:string, key:string, data:{} }) },
@@ -41,6 +42,7 @@ class DesktopTools {
   }
   listTools() { return [...TOOLS, ...this.taskTools]; }
   async invokeTool(name, args = {}, actor = 'agent') {
+    if (name === 'cb_chat_image') return require('./image-materials').classifyImage(this.work.app,args,actor);
     if (name === 'cb_foreground') return this.work.app.foreground.invoke(args);
     if (name === 'cb_delegate') return this.magpie.delegate(args, require('./run-context').currentRun(this.store));
     if (name === 'cb_work') return this.work.invoke(args, actor);
@@ -85,7 +87,11 @@ class DesktopTools {
       }
       if (args.action === "acknowledge") return this.jobs.acknowledge(args, actor);
     }
-    if (name === "cb_memory") return this.store.memory(args);
+    if (name === "cb_memory") {
+      const result = this.store.memory(args);
+      if (args.action === 'write') require('./image-materials').pinNoteImages(this.store,args.name,args.text);
+      return result;
+    }
     if (name === "cb_observe") {
       if (args.action === "list") return this.store.data.observations.slice(-100).map(record => ({ ...record, kind: observationKind(record) }));
       if (args.action === "append") {

@@ -125,13 +125,16 @@ class DesktopAgent {
         browserMaintenance: this.store.data.maintenance?.policy,
         currentRun: run ? { id: run.id, jobId: run.jobId, kind: this.store.data.jobs.find(j => j.id === run.jobId)?.kind, reusableSkillVersion: run.skillVersion } : null,
         lane: this.lane,
+        currentImages: attachments.length ? this.store.data.messages.find(m=>m.id===run?.queueId)?.images?.map(({id,name})=>({id,name})) : undefined,
         moraineAvailable: this.rpcHasMoraine && this.moraine?.status === 'ready',
         ...(memoryClues ? { moraineRecall: memoryClues } : {}),
         magpieAvailable: this.store.data.magpieEnabled === true,
         personalPreferences: this.store.data.promptPreferences?.versions?.at(-1)?.text || '',
         workProgress: run?.jobId ? this.store.data.workStates?.[run.jobId] || null : null,
         incomingEvents: run?.inputEvents || [],
-        recentMessages: background ? [] : history.slice(0, currentIndex < 0 ? history.length : currentIndex).slice(-16).map(m => ({ role: m.role, text: m.text })),
+        recentMessages: background ? [] : history.slice(0, currentIndex < 0 ? history.length : currentIndex).slice(-16).map(m => ({
+          role:m.role, text:m.text, ...(m.images?.length ? {messageId:m.id,images:m.images.filter(i=>!i.expiredAt).map(({id,name,retention})=>({id,name,retention}))} : {})
+        })),
         activeJobs: this.store.data.jobs.filter(j => j.status === "active"
           && !(Date.parse(j.suppressUntil) > Date.now()) && !(Date.parse(j.activeFrom) > Date.now()) && !(Date.parse(j.activeUntil) < Date.now())).map(j => ({
           id: j.id, title: j.title, kind: j.kind, contexts: j.contexts, nextRunAt: j.nextRunAt,

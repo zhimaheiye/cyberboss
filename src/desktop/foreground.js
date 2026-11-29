@@ -114,8 +114,9 @@ class Foreground {
       }
       if (seq !== this.sequence || !this.enabled) return;
       if (items.length) {
+        const materialImages = require('./image-materials').imagesForNotes(store,items.filter(i=>i.source==='note').map(i=>i.id));
         notifications.add(name + ' · ' + items.map(i => i.title).join('、'), 'proactive',
-          {foregroundDay:day, foregroundItems:items});
+          {foregroundDay:day, foregroundItems:items, ...(materialImages.length ? {materialImages} : {})});
       }
       if (this.error !== error) { this.error = error; this.app.changed(); }
       if (!error) { this.processed = seq; this.day = day; }

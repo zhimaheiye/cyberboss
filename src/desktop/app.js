@@ -262,7 +262,9 @@ class DesktopApp {
           const allowed = job ? require('./jobs').notificationAllowed(job) : !last || Date.now() - Date.parse(last) >= cooldown * 60000;
           const needsHandoff = job?.status === 'blocked' && job.blocker?.sourceRunId === run.id;
           if (action.action === "send_message" && (allowed || needsHandoff) && (!job || (job.status === "active" || needsHandoff) && withinWindow(job) && !(Date.parse(job.suppressUntil) > Date.now()))) {
-            this.notifications.add(action.message, "proactive", { jobId: input.jobId, runId: run.id, ...(needsHandoff ? { jobException: true } : {}) });
+            const materialImages = Array.isArray(action.imageNotes) ? require('./image-materials').imagesForNotes(this.store,action.imageNotes.slice(0,8)) : [];
+            this.notifications.add(action.message, "proactive", { jobId: input.jobId, runId: run.id,
+              ...(materialImages.length ? {materialImages} : {}), ...(needsHandoff ? { jobException: true } : {}) });
             run.notificationDecision.outcome = 'notified';
             if (job) job.lastNotifiedAt = new Date().toISOString();
             this.store.data.lastProactiveAt = new Date().toISOString();

@@ -7,7 +7,7 @@ import { NoteEditor } from './Records';
 
 export default function MessageSave({ message }) {
   const [target,setTarget]=useState(null);
-  const title=message.text.split('\n').find(s=>s.trim())?.slice(0,200)||'从对话保存';
+  const title=(message.text || '').split('\n').find(s=>s.trim())?.slice(0,200)||'从对话保存';
   const close=()=>setTarget(null);
   return <>
     <Button className="text-button" onClick={()=>setTarget('choose')}>保存到…</Button>
@@ -18,6 +18,6 @@ export default function MessageSave({ message }) {
     {target==='task'&&<CreateTask title={title} description={message.text} close={close}/>}
     {target==='job'&&<JobEditor job={{title,instructions:message.text,status:'draft'}} close={close}/>}
     {target==='tool'&&<ToolEditor item={{title,description:message.text}} close={close}/>}
-    {target==='note'&&<NoteEditor note={{text:message.text}} close={close}/>}
+    {target==='note'&&<NoteEditor note={{text:[message.text,...(message.images || []).filter(i=>!i.expiredAt).map(i=>'/api/chat-image?id='+i.id)].filter(Boolean).join('\n\n')}} close={close}/>}
   </>;
 }
