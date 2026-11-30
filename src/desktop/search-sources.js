@@ -2,12 +2,13 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { observationKind } = require('./observations');
+const { listTaskPages } = require('./opentodo');
 const SOURCES = ['task', 'tool', 'job', 'event', 'chat', 'note', 'decision', 'reference', 'run', 'skill', 'task-event', 'answer', 'favorite', 'breathing', 'start-guide'];
 const hash = text => crypto.createHash('sha256').update(text).digest('hex');
-const encode = id => encodeURIComponent(String(id));
+const sourceRef = (source, id) => `${source}:${encodeURIComponent(String(id))}`;
 function document(source, id, title, text, date, page, archived = false) {
   const content = String(text || '');
-  return { ref: `${source}:${encode(id)}`, source, id: String(id), title: String(title || '未命名记录'), text: content,
+  return { ref: sourceRef(source, id), source, id: String(id), title: String(title || '未命名记录'), text: content,
     date: date || null, page, archived, hash: hash(JSON.stringify([title, content, archived])) };
 }
 class SearchSources {
@@ -15,13 +16,8 @@ class SearchSources {
   invalidateTasks() { this.taskCache = null; }
   async tasks() {
     if (this.taskCache && Date.now() - this.taskCache.at < 30000) return this.taskCache.result;
-    const revision = this.app.taskRevision, rows = [], seen = new Set(); let cursor;
-    do {
-      const result = await this.app.todo.call('list_tasks', { view: 'all', include_completed: true, limit: 200, timezone: 'Asia/Shanghai', ...(cursor ? { cursor } : {}) });
-      rows.push(...result.tasks); cursor = result.next_cursor;
-      if (cursor && seen.has(cursor)) throw new Error('待办分页返回重复游标');
-      seen.add(cursor);
-    } while (cursor);
+    const revision = this.app.taskRevision, rows = [];
+    for await (const page of listTaskPages(this.app.todo)) rows.push(...page);
     const docs = []; let unavailable = 0;
     for (let i = 0; i < rows.length; i += 6) {
       const batch = await Promise.all(rows.slice(i, i + 6).map(async row => {
@@ -103,4 +99,4 @@ class SearchSources {
     return doc;
   }
 }
-module.exports = { SearchSources, SOURCES, hash };
+module.exports = { SearchSources, SOURCES, hash, sourceRef };

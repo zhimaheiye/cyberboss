@@ -21,6 +21,7 @@ function finishUserStoppedRun(run, job) {
 class DesktopStore {
   constructor(dir) {
     this.dir = dir;
+    this.noteRevision = 0;
     this.file = path.join(dir, "desktop.json");
     fs.mkdirSync(path.join(dir, "memory"), { recursive: true });
     this.data = fs.existsSync(this.file) ? JSON.parse(fs.readFileSync(this.file, "utf8")) : {
@@ -83,11 +84,13 @@ class DesktopStore {
         const target = path.join(dir, newName);
         if (fs.existsSync(target)) throw new Error('同名笔记已存在');
         fs.renameSync(file, target);
+        this.noteRevision++;
         return { name:newName, text:args.expectedText };
       }
       const trashDir = path.join(dir, '.trash');
       fs.mkdirSync(trashDir, { recursive:true });
       fs.renameSync(file, path.join(trashDir, crypto.randomUUID() + '-' + name));
+      this.noteRevision++;
       return { name, trashed:true };
     }
     if (args.action !== "write") throw new Error("未知记忆操作");
@@ -98,6 +101,7 @@ class DesktopStore {
     const temp = `${file}.${crypto.randomUUID()}.tmp`;
     fs.writeFileSync(temp, text, { mode: 0o600 });
     fs.renameSync(temp, file);
+    this.noteRevision++;
     return { name, saved: true };
   }
 }

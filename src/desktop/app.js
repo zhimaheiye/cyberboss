@@ -82,7 +82,7 @@ class DesktopApp {
       memoryDir: path.join(this.store.dir, "memory"), stateDir: this.store.dir, error: this.error || "",
       pushPublicKey: d.vapid?.publicKey, nextCheckinAt: d.nextCheckinAt, quiet: this.notifications.isQuiet(),
       pending: this.queue.peekForAccount("desktop").length, taskRevision: this.taskRevision, taskHistoryRevision: d.taskEvents.length,
-      toolboxRevision: this.toolbox.revision, indexing: this.retrieval.progress, retention: this.retention.view(),
+      toolboxRevision: this.toolbox.revision, noteRevision: this.store.noteRevision, indexing: this.retrieval.progress, retention: this.retention.view(),
       threadMaintenance: this.threadMaintenance.view(), moraine: this.moraine.view() };
   }
   enqueue(text, { jobId = "", id = crypto.randomUUID(), background = true } = {}) {

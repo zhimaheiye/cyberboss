@@ -4,6 +4,22 @@ const crypto = require("crypto");
 const { spawn } = require("child_process");
 const { writeJson } = require("./store");
 
+async function* listTaskPages(todo) {
+  const seen = new Set();
+  let cursor;
+  do {
+    const page = await todo.call('list_tasks', {
+      view: 'all', include_completed: true, limit: 200, timezone: 'Asia/Shanghai',
+      ...(cursor ? { cursor } : {}),
+    });
+    if (page?.tasks !== null && !Array.isArray(page?.tasks)) throw new Error('OpenTodo 未返回待办列表');
+    yield page.tasks || [];
+    cursor = page.next_cursor;
+    if (cursor && seen.has(cursor)) throw new Error('待办分页返回重复游标');
+    seen.add(cursor);
+  } while (cursor);
+}
+
 class OpenTodo {
   constructor(dir, port = 4319) {
     if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Error("OpenTodo 端口无效");
@@ -95,4 +111,4 @@ class OpenTodo {
   }
   close() { this.child?.kill(); }
 }
-module.exports = { OpenTodo };
+module.exports = { OpenTodo, listTaskPages };

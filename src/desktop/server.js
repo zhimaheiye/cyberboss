@@ -6,6 +6,7 @@ const { writeJson } = require("./store");
 const { CHAT_BODY_LIMIT, readChatImage } = require("./chat-images");
 const { compileFrontend } = require("./frontend");
 const { readRunHistory } = require("./run-history");
+const { readRelationshipGraph } = require("./relationship-graph");
 
 async function startDesktop(config) {
   // rrule's floating wall-clock dates are evaluated from a stable UTC host zone.
@@ -60,6 +61,7 @@ async function startDesktop(config) {
           req.on("close", () => { clearInterval(heartbeat); clients.delete(res); }); return;
         }
         if (req.method === "GET" && url.pathname === "/api/state") return json(res, 200, app.view());
+        if (req.method === "GET" && url.pathname === "/api/graph") return json(res, 200, await readRelationshipGraph(app));
         if (req.method === 'GET' && url.pathname === '/api/retrieval') return json(res, 200, app.retrieval.view());
         if (req.method === 'GET' && url.pathname === '/api/magpie') { if (auth) throw new Error('模型连接配置请在设置页读取'); return json(res, 200, app.magpie.view()); }
         if (req.method === 'GET' && url.pathname === '/api/work') return json(res, 200, app.work.view(url.searchParams.get('jobId')));
@@ -240,6 +242,7 @@ async function startDesktop(config) {
       }
       const assets = { "/": ["index.html", "text/html; charset=utf-8"],
         "/style.css": ["style.css", "text/css; charset=utf-8"], "/sw.js": ["sw.js", "text/javascript; charset=utf-8"],
+        "/views.css": ["views.css", "text/css; charset=utf-8"], "/graph.css": ["graph.css", "text/css; charset=utf-8"],
         "/manifest.webmanifest": ["manifest.webmanifest", "application/manifest+json"], "/icon.svg": ["icon.svg", "image/svg+xml"] };
       const asset = assets[url.pathname];
       if (!asset || req.method !== "GET") return json(res, 404, { error: "页面不存在" });

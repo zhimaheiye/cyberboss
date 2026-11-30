@@ -1,7 +1,7 @@
-const CACHE = 'cyberboss-shell-v6';
+const CACHE = 'cyberboss-shell-v7';
 const NOTICES = 'cyberboss-notices-v1';
 self.addEventListener('install', event => {
-  event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(['/', '/app.js', '/style.css', '/icon.svg', '/manifest.webmanifest'])));
+  event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(['/', '/app.js', '/style.css', '/views.css', '/graph.css', '/icon.svg', '/manifest.webmanifest'])));
   self.skipWaiting();
 });
 self.addEventListener('activate', event => event.waitUntil((async () => {

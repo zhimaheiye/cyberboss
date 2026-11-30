@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { Plus, Search, Wrench } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Plus, Search, Wrench, Network, ArrowUpRight, Pencil } from 'lucide-react';
 import { useWorkbench, tool, Button, Dialog, Form, Field, Empty, Badge } from './shared';
 import { Connections } from './Search';
 import { LinkText, WorkspaceLink, safeHref } from './LocalLinks';
@@ -21,27 +21,72 @@ export function ToolEditor({ item, close, onSaved }) {
     <Field label="可用状态"><select name="availability" defaultValue={item.availability||'unknown'}>{Object.entries(availability).map(([id,label])=><option key={id} value={id}>{label}</option>)}</select></Field>
   </Form></Dialog>;
 }
+export function ToolDetails({item, close, onSaved}) {
+  const {ask, toast, refresh, openGraph} = useWorkbench();
+  const [editing,setEditing] = useState(false);
+  if (editing) return <ToolEditor item={item} close={close} onSaved={onSaved}/>;
+  return <Dialog title={item.title} onClose={close} wide>
+    <div className="tool-detail-meta"><Badge>{item.archived ? '已归档' : availability[item.availability]}</Badge>
+      {item.tags.map(tag=><span key={tag} className="collection-tag">{tag}</span>)}</div>
+    <p className="source-text"><LinkText text={item.description}/></p>
+    {[['适用场景',item.whenToUse],['限制与前提',item.constraints],['入口 / 路径 / 调用方式',item.locator],['别名',item.aliases.join('、')]].filter(([,value])=>value).map(([label,value])=><div key={label}><h3>{label}</h3><p className="source-text"><LinkText text={value}/></p></div>)}
+    <div className="actions">
+      <Button onClick={()=>{close();openGraph(`tool:${encodeURIComponent(item.id)}`);}}><Network size={15}/>在图谱中查看</Button>
+      <Button onClick={()=>{close();ask(`我想用「${item.title}」（tool:${item.id}）来做一件事。请先读取这个工具的说明。\n`);}}>用这个工具聊聊</Button>
+      <Button onClick={()=>setEditing(true)}><Pencil size={14}/>编辑工具</Button>
+      <Button className="text-button" onClick={async()=>{
+        await tool('cb_toolbox',{action:'save',tool:{...item,archived:!item.archived}});
+        close();onSaved?.();await refresh();toast(item.archived?'已恢复工具':'已归档工具');
+      }}>{item.archived?'恢复工具':'归档工具'}</Button>
+    </div>
+    <Connections sourceRef={`tool:${encodeURIComponent(item.id)}`} title={item.title} onChat={close}/>
+  </Dialog>;
+}
+
 export default function Toolbox() {
-  const { state, toast, ask, selectedTool, setSelectedTool } = useWorkbench();
+  const { state, selectedTool, setSelectedTool } = useWorkbench();
   const [tag,setTag]=useState('');
   const [query, setQuery] = useState(''), [archived, setArchived] = useState(false), [result, setResult] = useState(null), [error, setError] = useState('');
+  const [activeQuery,setActiveQuery]=useState(''), [loading,setLoading]=useState(true);
+  const requests=useRef(0);
   const [editing, setEditing] = useState(null), [viewing, setViewing] = useState(null);
   useEffect(()=>{if(!selectedTool)return;let alive=true;tool('cb_toolbox',{action:'get',id:selectedTool}).then(item=>{if(alive){setViewing(item);setSelectedTool(null);}}).catch(e=>{if(alive){setError(e.message);setSelectedTool(null);}});return()=>{alive=false;};},[selectedTool,setSelectedTool]);
   async function load(offset = 0) {
-    try { const next = await tool('cb_toolbox', { action: 'list', query, tag, includeArchived: archived, offset }); setResult(old => ({ ...next, items: offset ? [...old.items, ...next.items] : next.items })); setError(''); } catch (e) { setError(e.message); }
+    const request=++requests.current;
+    setLoading(true);setError('');
+    try {
+      const next=await tool('cb_toolbox',{action:'list',query:activeQuery,tag,includeArchived:archived,offset});
+      if (requests.current===request) setResult(old=>({...next,items:offset?[...(old?.items||[]),...next.items]:next.items}));
+    } catch (e) {
+      if(requests.current===request)setError(e.message);
+    } finally {
+      if(requests.current===request)setLoading(false);
+    }
   }
-  useEffect(() => { let alive = true; tool('cb_toolbox', { action: 'list', query, tag, includeArchived: archived }).then(r => { if (alive) { setResult(r); setError(''); } }).catch(e => { if (alive) setError(e.message); }); return () => { alive = false; }; }, [state.toolboxRevision, archived, tag]);
-  return <><div className="page-toolbar"><p>存下工具的能力、用法和限制，需要时由你或 Agent 找到它。</p><Button className="primary" onClick={() => setEditing({})}><Plus size={16}/>添加工具</Button></div>
-    <form className="filter-bar" onSubmit={e => { e.preventDefault(); void load(); }}><div className="search-input"><Search size={16}/><input value={query} onChange={e => setQuery(e.target.value)} placeholder="名称、能力、场景、别名…" aria-label="搜索工具"/></div><select aria-label="按标签筛选" value={tag} onChange={e=>setTag(e.target.value)}><option value="">所有标签</option>{result?.tags?.map(t=><option key={t} value={t}>{t}</option>)}</select><button>查找</button><label className="check"><input type="checkbox" checked={archived} onChange={e => setArchived(e.target.checked)}/>包含归档</label></form>
-    {error && <p className="alert error">{error}</p>}<div className="cards">{result?.items.map(item => <article className="memory-card" key={item.id}><div className="section-heading"><Wrench size={22}/><Badge>{item.archived ? '已归档' : availability[item.availability]}</Badge></div><h3>{item.title}</h3><p className="line-clamp"><LinkText text={item.description}/></p><small>{item.tags.join(' · ')}</small><div className="actions"><Button onClick={async () => setViewing(await tool('cb_toolbox', { action: 'get', id: item.id }))}>查看与关联</Button>{/^(?:obsidian|https?):\/\//i.test(item.locator) && safeHref(item.locator) && <WorkspaceLink href={item.locator}>{/^obsidian:/i.test(item.locator) ? '打开笔记' : '打开链接'}</WorkspaceLink>}</div></article>)}</div>
-    {result && !result.items.length && <Empty title="先存下一个以后可能用得上的工具">可以是软件、网站、脚本、MCP 或一套方法，暂时没有对应任务也能保存。</Empty>}
-    {result?.nextOffset != null && <Button onClick={() => load(result.nextOffset)}>更多工具</Button>}
-    {viewing && <Dialog title={viewing.title} onClose={() => setViewing(null)} wide><Badge>{availability[viewing.availability]}</Badge><p className="source-text">{viewing.description}</p>
-      {[['适用场景', viewing.whenToUse], ['限制与前提', viewing.constraints], ['入口 / 路径 / 调用方式', viewing.locator], ['别名', viewing.aliases.join('、')]].filter(([, value]) => value).map(([label, value]) => <div key={label}><h3>{label}</h3><p className="source-text"><LinkText text={value}/></p></div>)}
-      <div className="actions"><Button onClick={async () => { setEditing(await tool('cb_toolbox', { action: 'get', id: viewing.id })); setViewing(null); }}>编辑工具</Button>
-      <Button onClick={()=>{setViewing(null);ask(`我想用「${viewing.title}」（tool:${viewing.id}）来做一件事。请先读取这个工具的说明。\n`);}}>用这个工具聊聊</Button>
-      <Button onClick={async()=>{await tool('cb_toolbox',{action:'save',tool:{...viewing,archived:!viewing.archived}});setViewing(null);await load();toast(viewing.archived?'已恢复工具':'已归档工具，可勾选包含归档查看');}}>{viewing.archived?'恢复工具':'归档工具'}</Button></div>
-      <Connections sourceRef={`tool:${viewing.id}`} title={viewing.title} onChat={() => setViewing(null)}/></Dialog>}
+  useEffect(()=>{void load();return ()=>{requests.current++;};},[state.toolboxRevision,activeQuery,archived,tag]);
+  return <div className="collection-view">
+    <div className="collection-bar"><form className="collection-search" onSubmit={e=>{
+      e.preventDefault();const q=query.trim();if(q===activeQuery)void load();else setActiveQuery(q);
+    }}><div className="search-input"><Search size={16}/><input type="search" value={query} onChange={e=>setQuery(e.target.value)} placeholder="搜索名称、用途或别名" aria-label="搜索工具"/></div><button className="secondary">查找</button></form>
+      <select aria-label="按标签筛选" value={tag} onChange={e=>setTag(e.target.value)}><option value="">所有标签</option>{result?.tags?.map(t=><option key={t} value={t}>{t}</option>)}</select>
+      <label className="check"><input type="checkbox" checked={archived} onChange={e=>setArchived(e.target.checked)}/>包含归档</label>
+      <Button className="primary collection-create" onClick={()=>setEditing({})}><Plus size={16}/>添加工具</Button>
+    </div>
+    {error && <p role="alert" className="alert error">{error}</p>}
+    <p className="collection-caption" role="status">{loading?'正在读取工具…':result ? `${result.total} 个工具${result.nextOffset!=null ? ` · 已显示 ${result.items.length} 个` : ''}` : ''}</p>
+    {result?.items.length>0 && <ul className="collection-list" aria-label="工具" aria-busy={loading}>{result.items.map(item=><li className="collection-row" key={item.id}>
+      <span className="collection-symbol tool-symbol" aria-hidden="true"><Wrench size={17}/></span>
+      <div className="collection-main"><h3><Button className="collection-title" onClick={async()=>setViewing(await tool('cb_toolbox',{action:'get',id:item.id}))}>{item.title}</Button></h3>
+        {item.description && <p className="collection-preview"><LinkText text={item.description}/></p>}
+        {item.tags.length>0 && <div className="collection-tags">{item.tags.map(t=><span key={t} className="collection-tag">{t}</span>)}</div>}
+      </div>
+      <div className="collection-aside"><span className="availability-label" data-state={item.archived?'archived':item.availability}>{item.archived?'已归档':availability[item.availability]}</span>
+        {/^(?:(?:obsidian|https?):\/\/|workbench-page:)/i.test(item.locator) && safeHref(item.locator) && <WorkspaceLink href={item.locator}>{/^obsidian:/i.test(item.locator)?'打开笔记':/^workbench-page:/i.test(item.locator)?'打开网页':'打开链接'}<ArrowUpRight size={13}/></WorkspaceLink>}
+      </div>
+    </li>)}</ul>}
+    {!loading && result && !result.items.length && <Empty title={activeQuery||tag?'没有匹配的工具':'工具箱里还没有工具'}>{activeQuery||tag?'可以调整关键词或标签。':'用「添加工具」记录常用的软件、网站或方法。'}</Empty>}
+    {result?.nextOffset!=null && <Button className="collection-more secondary" disabled={loading} onClick={()=>load(result.nextOffset)}>继续浏览工具</Button>}
+    {viewing && <ToolDetails item={viewing} close={()=>setViewing(null)} onSaved={()=>load()}/>}
     {editing && <ToolEditor item={editing} close={() => setEditing(null)} onSaved={() => load()}/>}
-  </>;
+  </div>;
 }

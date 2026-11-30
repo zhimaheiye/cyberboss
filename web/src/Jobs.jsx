@@ -4,7 +4,7 @@ import WorkDetail, { Decision } from './WorkDetail';
 import { MagpieModelField } from './MagpieSettings';
 import { canHandleToday } from './HandledToday';
 import JobActions from './JobActions';
-import { Plus, Download, Clock3 } from 'lucide-react';
+import { Plus, Download, Clock3, Search, ChevronRight } from 'lucide-react';
 import { useWorkbench, api, tool, Button, Badge, Dialog, Form, Field, Empty, labels, fmt, localDate } from './shared';
 import { presets, weekdays, shiftLocalDate, monthEndLocalDate, readScheduleFields, buildSchedule, describeSchedule } from './jobSchedule';
 
@@ -155,19 +155,68 @@ export function Acknowledge({job,close}) {
 }
 export function RunList() {
   const {state}=useWorkbench();
-  return <div className="run-list">{state.runs.length?state.runs.slice(-50).reverse().map(run=><article className="run-row" key={run.id}><Badge value={run.status}/><div><strong>{state.jobs.find(j=>j.id===run.jobId)?.title||(run.background?'自然唤醒':'对话')}</strong><small>{fmt(run.createdAt)}{run.status==='completed'&&run.action==='silent'?' · 静默完成':''}</small>{(run.error||run.note)&&<p>{run.error||run.note}</p>}<Decision value={run.notificationDecision}/><RunProgress run={run} expanded={run.status==='running'}/></div></article>):<Empty title="还没有执行记录">后台执行不会自动向你发送通知。</Empty>}</div>;
+  const running=state.runs.filter(run=>run.status==='running').reverse();
+  const recent=state.runs.filter(run=>run.status!=='running').slice(-50).reverse();
+  const titles=new Map(state.jobs.map(job=>[job.id,job.title]));
+  const titleOfRun=run=>titles.get(run.jobId)||(run.background?'自然唤醒':'对话');
+  if(!state.runs.length)return <Empty title="还没有执行记录"/>;
+  return <div className="job-runs">
+    {running.length>0 && <section className="panel"><div className="section-heading"><h2>正在执行</h2><small>{running.length} 次</small></div>
+      {running.map(run=><article className="job-live-run" key={run.id}><div className="run-heading"><strong>{titleOfRun(run)}</strong><small>{fmt(run.createdAt)}</small></div>
+        {(run.error||run.note)&&<p>{run.error||run.note}</p>}<Decision value={run.notificationDecision}/><RunProgress run={run} expanded/>
+      </article>)}
+    </section>}
+    {recent.length>0 && <section className="panel"><div className="section-heading"><h2>最近执行</h2><small>{recent.length} 次</small></div>
+      {recent.map(run=><RunEntry key={run.id} run={run} title={titleOfRun(run)}/>)}
+    </section>}
+  </div>;
+}
+
+function RunEntry({run,title}) {
+  const [open,setOpen]=useState(false);
+  return <details className="job-run-entry" onToggle={event=>setOpen(event.currentTarget.open)}>
+    <summary><Badge value={run.status}/><span><strong>{title}</strong>
+      {run.error && <small className="job-run-error">{run.error}</small>}</span>
+      <small>{fmt(run.createdAt)}{run.action==='silent'?' · 静默':''}</small><ChevronRight size={15}/></summary>
+    {open && <div className="job-run-body">{(run.error||run.note)&&<p>{run.error||run.note}</p>}<Decision value={run.notificationDecision}/><RunProgress run={run} expanded/></div>}
+  </details>;
+}
+
+function JobRow({job,work,open}) {
+  const instructions=job.instructions||job.notificationText;
+  return <article className="job-record">
+    <div className="job-record-heading"><Badge value={job.status}/><h3><Button className="job-record-title" onClick={open} title="查看进展与关联">{job.title}<ChevronRight size={15}/></Button></h3>
+      <small>{labels[job.kind]}</small></div>
+    {instructions && <p className="line-clamp job-instructions">{instructions}</p>}
+    <div className="job-time"><Clock3 size={14}/><span>{job.nextRunAt?`下次 ${fmt(job.nextRunAt)}`:'手动或事件触发'}{job.verificationRetry?.at?` · 核验重试 ${fmt(job.verificationRetry.at)}`:''}{Date.parse(job.suppressUntil)>Date.now()?` · 静默至 ${fmt(job.suppressUntil)}`:''}</span></div>
+    {work?.summary&&<p className="line-clamp job-summary">{work.summary}</p>}
+    {job.lastError&&<div className="alert error">{job.lastError}</div>}
+    {work?.needsUser&&<p className="hint">需要你处理 · {work.waitingFor}</p>}
+    {!!work?.subscriptionErrors?.length&&<p className="alert error">订阅来源读取失败，详情中可查看具体原因</p>}
+    <JobActions job={job}/>
+  </article>;
 }
 export default function Jobs() {
   const {state,refresh,toast,selectedJob,setSelectedJob,editJob}=useWorkbench();const [filter,setFilter]=useState(''),[importing,setImporting]=useState(false),[tab,setTab]=useState('jobs');
   const [query,setQuery]=useState(''),[kindFilter,setKindFilter]=useState('');
   const [skill,setSkill]=useState(null);
   const jobs=state.jobs.filter(j=>(!filter||j.status===filter)&&(!kindFilter||j.kind===kindFilter)&&[j.title,j.instructions,j.notificationText].join(' ').toLowerCase().includes(query.toLowerCase()));
-  return <><div className="page-toolbar"><p>交代一次，持续跟进。检查可以静默，提醒有据可查。</p><div className="actions"><Button onClick={()=>setImporting(true)}><Download size={16}/>导入定义</Button><Button className="primary" onClick={()=>editJob({})}><Plus size={17}/>新建事项</Button></div></div>
-    <div className="filter-bar"><div className="segmented"><button className={tab==='jobs'?'selected':''} onClick={()=>setTab('jobs')}>托管事项</button><button className={tab==='runs'?'selected':''} onClick={()=>setTab('runs')}>执行记录</button></div>{tab==='jobs'&&<><input aria-label="搜索托管事项" placeholder="搜索事项…" value={query} onChange={e=>setQuery(e.target.value)}/><select aria-label="事项类型" value={kindFilter} onChange={e=>setKindFilter(e.target.value)}><option value="">全部类型</option>{['reminder','watch','operation','opportunity'].map(k=><option key={k} value={k}>{labels[k]}</option>)}</select><select aria-label="筛选状态" value={filter} onChange={e=>setFilter(e.target.value)}><option value="">全部状态</option>{['active','draft','paused','blocked','done'].map(k=><option key={k} value={k}>{labels[k]}</option>)}</select></>}</div>
-    {tab==='runs'?<section className="panel"><RunList/></section>:jobs.length?<div className="cards">{jobs.map(job=><article className="job-card" key={job.id}><div className="section-heading"><Badge value={job.status}/><small>{labels[job.kind]}</small></div><h3>{job.title}</h3><p className="line-clamp">{job.instructions||job.notificationText||'等待进一步安排'}</p><div className="job-time"><Clock3 size={15}/><span>{job.nextRunAt?`下次 ${fmt(job.nextRunAt)}`:'手动或事件触发'}{job.verificationRetry?.at?` · 核验重试 ${fmt(job.verificationRetry.at)}`:''}{Date.parse(job.suppressUntil)>Date.now()?` · 静默至 ${fmt(job.suppressUntil)}`:''}</span></div>{job.lastError&&<div className="alert error">{job.lastError}</div>}{state.work?.[job.id]?.summary&&<p className="line-clamp">{state.work[job.id].summary}</p>}{state.work?.[job.id]?.needsUser&&<p className="hint">需要你处理：{state.work[job.id].waitingFor}</p>}{!!state.work?.[job.id]?.subscriptionErrors?.length&&<p className="alert error">订阅来源读取失败，详情中可查看具体原因</p>}<div className="actions"><Button onClick={()=>setSelectedJob(job.id)}>进展与关联</Button></div><JobActions job={job}/></article>)}</div>:<Empty title="把一件事交给 Agent">创建周期检查、到点提醒，或导入 personal-hub 中的定义。</Empty>}
-    <section className="panel learned-skills-panel"><div className="section-heading"><h2>任务技能 · 从执行中学习</h2><small>本机保存 · 版本可追溯</small></div><p className="muted">成功核验后沉淀为技能；下次优先复用。草稿、任务要求变化或执行异常时需要重新核对。</p>{state.learnedSkills?.length?<div className="learned-skills-list">{state.learnedSkills.map(s=><div className="learned-skill-row" key={s.jobId}><div><strong>{s.title}</strong><small>{({ready:'可复用',draft:'待成功核验',stale:'任务要求已变化',needs_review:'需要重新核对'})[s.status]} · 最新版本 v{s.version}{s.candidateVersion?` · 草稿 v${s.candidateVersion}`:''}</small></div><Button onClick={async()=>setSkill(await tool('cb_skills',{action:'read',jobId:s.jobId}))}>查看技能</Button></div>)}</div>:<p className="hint">还没有沉淀的技能。下一次循环任务会先读取经验，在成功核验后自动保存可复用流程。</p>}</section>
+  return <div className="collection-view jobs-view">
+    <div className="jobs-toolbar"><div className="workspace-sections" role="group" aria-label="托管视图">
+      {[['jobs','托管事项'],['runs','执行记录'],['skills','任务技能']].map(([id,label])=><button key={id} type="button" aria-pressed={tab===id} onClick={()=>setTab(id)}>{label}</button>)}
+    </div><div className="actions"><Button onClick={()=>setImporting(true)}><Download size={15}/>导入定义</Button><Button className="primary" onClick={()=>editJob({})}><Plus size={16}/>新建事项</Button></div></div>
+    {tab==='jobs' && <><div className="collection-bar">
+      <div className="search-input"><Search size={16}/><input type="search" aria-label="搜索托管事项" placeholder="搜索名称或说明" value={query} onChange={e=>setQuery(e.target.value)}/></div>
+      <select aria-label="事项类型" value={kindFilter} onChange={e=>setKindFilter(e.target.value)}><option value="">全部类型</option>{['reminder','watch','operation','opportunity'].map(k=><option key={k} value={k}>{labels[k]}</option>)}</select>
+      <select aria-label="筛选状态" value={filter} onChange={e=>setFilter(e.target.value)}><option value="">全部状态</option>{['active','draft','paused','blocked','done'].map(k=><option key={k} value={k}>{labels[k]}</option>)}</select>
+      <small className="collection-bar-end" role="status">{jobs.length} 个事项</small>
+    </div>{jobs.length?<div className="job-records">{jobs.map(job=><JobRow key={job.id} job={job} work={state.work?.[job.id]} open={()=>setSelectedJob(job.id)}/>)}</div>:
+      <Empty title={state.jobs.length?'没有匹配的事项':'还没有托管事项'}>{state.jobs.length?'可以调整关键词、类型或状态。':'可以新建事项，也可以从本机仓库导入定义。'}</Empty>}
+    </>}
+    {tab==='runs'&&<RunList/>}
+    {tab==='skills'&&<section className="panel learned-skills-panel"><div className="section-heading"><h2>任务技能</h2><small>{state.learnedSkills?.length||0} 项</small></div><p className="muted">循环任务成功核验后可保存流程供下次复用。可在这里查阅每个版本。</p>{state.learnedSkills?.length?<div className="learned-skills-list">{state.learnedSkills.map(s=><div className="learned-skill-row" key={s.jobId}><div><strong>{s.title}</strong><small>{({ready:'可复用',draft:'待成功核验',stale:'任务要求已变化',needs_review:'需要重新核对'})[s.status]} · 最新版本 v{s.version}{s.candidateVersion?` · 草稿 v${s.candidateVersion}`:''}</small></div><Button onClick={async()=>setSkill(await tool('cb_skills',{action:'read',jobId:s.jobId}))}>查看技能</Button></div>)}</div>:<p className="hint">还没有保存的任务技能。</p>}</section>}
     {skill&&<Dialog title={`任务技能 · ${skill.title}`} onClose={()=>setSkill(null)} wide><Field label="版本"><select value={skill.selectedVersion} onChange={async e=>{try{setSkill(await tool('cb_skills',{action:'read',jobId:skill.jobId,version:Number(e.target.value)}));}catch(error){toast(error.message,true);}}}>{skill.versions.map(v=><option key={v.version} value={v.version}>v{v.version} · {v.status==='ready'?'曾通过执行核验':'草稿'} · {fmt(v.createdAt)}</option>)}</select></Field><p className="hint">来源是 Agent 的执行观察，不等于人工确认。每次运行仍需核对当前任务授权和页面状态。</p><p className="hint">最近成功核验：{fmt(skill.lastSuccessAt)}{skill.lastFailure?` · ${skill.lastFailure}`:''}</p><pre>{skill.text}</pre><small>当前技能路径：{skill.path}</small></Dialog>}
     {selectedJob&&<WorkDetail jobId={selectedJob} close={()=>setSelectedJob(null)}/>}
     {importing&&<Dialog title="导入 personal-hub" onClose={()=>setImporting(false)}><Form submit="导入定义" onSave={async d=>{const result=await api('import',{path:d.get('path')});await refresh();toast(`新增 ${result.filter(r=>!r.skipped).length} 条，已有 ${result.filter(r=>r.skipped).length} 条保留`);setImporting(false);}}><Field label="本机仓库目录" name="path" defaultValue="D:\personal-hub" required/><p className="hint">源任务先以待接管状态导入，暂停、阻塞及完成状态保留。不会改动原仓库，重复导入不会覆盖你在这里的修改。</p></Form></Dialog>}
-  </>;
+  </div>;
 }

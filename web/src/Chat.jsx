@@ -81,10 +81,11 @@ function Approval({ approval }) {
       : <div className="actions"><Button className="primary" onClick={async () => { await api('approval', { id: approval.requestId, accept:true }); await refresh(); }}>允许这一次</Button><Button onClick={async () => { await api('approval', { id: approval.requestId, accept:false }); await refresh(); }}>拒绝</Button></div>}
   </div>;
 }
-export default function Chat({ active }) {
+export default function Chat({ active, inboxRequest }) {
   const { state, connected, refresh, toast, draft, clearDraft, openMessage, messageFocus } = useWorkbench();
   const [sending, setSending] = useState(false), [stopping, setStopping] = useState(false), [inbox, setInbox] = useState(false);
   const [filter,setFilter]=useState('all'),[unreadOnly,setUnreadOnly]=useState(false);
+  useEffect(()=>{if(inboxRequest)setInbox(true);},[inboxRequest]);
   useEffect(()=>{
     if(!messageFocus)return;
     setFilter('all');setInbox(false);
@@ -129,12 +130,11 @@ export default function Chat({ active }) {
   const notices = state.messages.filter(m => ['proactive','reminder'].includes(m.kind) && (!unreadOnly || m.unread)).slice(-80).reverse();
   return <div className="chat-page" hidden={!active}>
     <AssistantRuntimeProvider runtime={runtime}><ThreadPrimitive.Root className="thread">
-      <div className="chat-topbar"><span><span className={`status-dot ${running ? 'working' : ''}`}/>{state.agent.approvals.length ? '等待你的处理' : running ? '正在回复' : '随时可以开始'}</span>
+      <div className="chat-topbar">
         <select aria-label="消息范围" value={filter} onChange={e=>setFilter(e.target.value)}><option value="all">全部消息</option><option value="chat">只看对话</option><option value="notices">只看提醒</option></select>
-        <Button disabled={running} onClick={async()=>{await api('chat/new-topic',{});setFilter('chat');await refresh();toast('已开启新话题');}}>新话题</Button>
-        <Button onClick={() => setInbox(!inbox)}><Bell size={16}/>提醒箱 {state.messages.filter(m=>m.unread).length || ''}</Button></div>
+        <Button disabled={running} onClick={async()=>{await api('chat/new-topic',{});setFilter('chat');await refresh();toast('已开启新话题');}}>新话题</Button></div>
       <ThreadPrimitive.Viewport className="thread-viewport">
-        {!messages.length && <div className="chat-welcome"><div className="welcome-icon"><Sparkles size={28}/></div><h2>一起把事情理清楚。</h2><p>聊聊计划、贴一张截图，或让我帮你跟进一件事。</p><div className="suggestions">{['看看最近还有什么没做的事','帮我安排接下来的一小时','帮我记住一件事'].map(text => <button key={text} className="secondary" onClick={() => runtime.thread.composer.setText(text)}>{text}</button>)}</div></div>}
+        {!messages.length && (filter==='notices' ? <Empty title="暂无提醒"/> : <div className="chat-welcome"><div className="welcome-icon"><Sparkles size={28}/></div><h2>和工作台对话</h2><div className="suggestions">{['看看最近还有什么没做的事','帮我安排接下来的一小时','帮我记住一件事'].map(text => <button key={text} className="secondary" onClick={() => runtime.thread.composer.setText(text)}>{text}</button>)}</div></div>)}
         <ThreadPrimitive.Messages components={{ UserMessage:Message, AssistantMessage:Message, SystemMessage:Message }}/>
         {sending && <p className="chat-progress"><LoaderCircle size={16} className="spin"/>正在发送…</p>}
         {!sending && state.pendingChats.length > 0 && <p className="chat-progress"><LoaderCircle size={16} className="spin"/>消息已收到，正在等待执行</p>}
