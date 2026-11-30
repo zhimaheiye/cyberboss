@@ -57,12 +57,18 @@ class DesktopStore {
     const dir = path.join(this.dir, "memory");
     if (args.action === "list" || args.action === "search") {
       const query = String(args.query || "").toLocaleLowerCase();
-      return fs.readdirSync(dir).filter(name => name.endsWith(".md")).map(name => {
+      let skip = Math.max(0,Math.trunc(Number(args.offset) || 0));
+      const items = [];
+      for (const name of fs.readdirSync(dir).filter(n=>n.endsWith('.md')).sort()) {
+        if (!query && skip > 0) { skip--; continue; }
         const text = fs.readFileSync(path.join(dir, name), "utf8");
         const at = text.toLocaleLowerCase().indexOf(query);
-        return { name, text, at };
-      }).filter(x => !query || x.at >= 0 || x.name.toLocaleLowerCase().includes(query))
-        .slice(0, 100).map(x => ({ name: x.name, preview: x.text.slice(Math.max(0, x.at - 80), Math.max(0, x.at - 80) + 800) }));
+        if (at < 0 && !name.toLocaleLowerCase().includes(query)) continue;
+        if (skip > 0) { skip--; continue; }
+        items.push({name,preview:text.slice(Math.max(0,at-80),Math.max(0,at-80)+800)});
+        if (items.length === 100) break;
+      }
+      return items;
     }
     const name = String(args.name || "");
     if (!/^[^<>:"/\\|?*\x00-\x1f]{1,120}\.md$/u.test(name) || name.includes("..")) throw new Error("记忆文件名必须是普通的 .md 文件名");

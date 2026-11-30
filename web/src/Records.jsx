@@ -1,17 +1,45 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Plus, Search, FileText } from 'lucide-react';
 import { useWorkbench, tool, api, Button, Dialog, Form, Field, Empty } from './shared';
 import TaskHistory from './TaskHistory';
 import { LinkText } from './LocalLinks';
 import AppReminder from './AppReminder';
 
+function NoteBody({text,onFollow}) {
+  const parts = [], pattern = /(?:```[\s\S]*?(?:```|$))|\[\[([^\]\n]+)\]\]/g;
+  let start = 0;
+  for (const match of text.matchAll(pattern)) {
+    parts.push(<LinkText key={'t'+start} text={text.slice(start,match.index)}/>);
+    const [target,label] = (match[1] || '').split('|');
+    const name = target.split('#')[0];
+    parts.push(name ? <a key={'n'+match.index} href={'/#note='+encodeURIComponent(name.replace(/\.md$/i,'')+'.md')} onClick={event=>{
+      if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();onFollow(name.replace(/\.md$/i,'')+'.md');
+    }}>{label || target}</a> : <React.Fragment key={'c'+match.index}>{match[0]}</React.Fragment>);
+    start = match.index + match[0].length;
+  }
+  return <>{parts}<LinkText text={text.slice(start)}/></>;
+}
+
 export function NoteEditor({ note, close, onSaved }) {
   const { toast } = useWorkbench();
   const [current,setCurrent]=useState(note),[mode,setMode]=useState(note.name?'read':'edit'),[removing,setRemoving]=useState(false);
   const [renaming,setRenaming]=useState(false);
+  const [trail,setTrail]=useState([]);
+  const body=useRef(null), sequence=useRef(0);
+  async function follow(name,back=false) {
+    const request=++sequence.current;
+    try {
+      const next=await tool('cb_memory',{action:'read',name});
+      if (request!==sequence.current) return;
+      setTrail(t=>back?t.slice(0,-1):[...t,current.name]);setCurrent(next);
+      body.current?.closest('.dialog-body')?.scrollTo(0,0);
+    } catch (error) { if (request===sequence.current) toast('无法打开「'+name+'」：'+error.message,true); }
+  }
   async function saved() { onSaved?.(); close(); }
   return <Dialog title={current.name || '新的笔记'} onClose={close} wide>
-    {mode==='read' ? <><div className="source-text"><LinkText text={current.text}/></div><div className="actions">
+    {mode==='read' ? <>{trail.length>0&&<Button onClick={()=>follow(trail.at(-1),true)}>返回上一份笔记</Button>}
+      <div ref={body} className="source-text"><NoteBody text={current.text} onFollow={follow}/></div><div className="actions">
       <Button onClick={()=>setMode('edit')}>编辑内容</Button><Button onClick={()=>setRenaming(true)}>重命名</Button><Button onClick={()=>setRemoving(true)}>移到回收站</Button>
     </div><AppReminder source="note" id={current.name}/></> : <Form onSave={async d=>{
       const name=d.get('name').trim().replace(/\.md$/i,'')+'.md',text=d.get('text');
@@ -32,10 +60,21 @@ export function NoteEditor({ note, close, onSaved }) {
 
 export function Memory() {
   const {noteRevision}=useWorkbench();const [items,setItems]=useState([]),[query,setQuery]=useState(''),[editing,setEditing]=useState(null),[loading,setLoading]=useState(true),[error,setError]=useState('');
-  async function load(q=query) { setLoading(true);setError('');try{setItems(await tool('cb_memory',{action:q?'search':'list',query:q}));}catch(e){setError(e.message);}finally{setLoading(false);} }
+  const [more,setMore]=useState(false),[activeQuery,setActiveQuery]=useState('');
+  const requests=useRef(0);
+  async function load(q=query,offset=0) {
+    const request=++requests.current;
+    setLoading(true);setError('');
+    try {
+      const page=await tool('cb_memory',{action:q?'search':'list',query:q,offset});
+      if(request!==requests.current)return;
+      setItems(prev=>offset?[...prev,...page]:page);setMore(page.length===100);setActiveQuery(q);
+    }catch(e){if(request===requests.current)setError(e.message);}finally{if(request===requests.current)setLoading(false);}
+  }
   useEffect(()=>{void load();},[noteRevision]);
   return <><div className="page-toolbar"><p>重要的事留在本机，随时查看和修正。</p><Button className="primary" onClick={()=>setEditing({})}><Plus size={16}/>写一份笔记</Button></div><form className="filter-bar" onSubmit={e=>{e.preventDefault();void load();}}><div className="search-input"><Search size={17}/><input aria-label="搜索笔记" placeholder="搜索文件名或内容…" value={query} onChange={e=>setQuery(e.target.value)}/></div><button className="secondary" disabled={loading}>查找</button></form>
     {error&&<div className="alert error">{error}</div>}{loading?<Empty title="正在读取笔记…"/>:items.length?<div className="cards">{items.map(item=><article className="memory-card" key={item.name}><FileText size={22}/><h3>{item.name}</h3><p className="line-clamp"><LinkText text={item.preview}/></p><Button onClick={async()=>setEditing(await tool('cb_memory',{action:'read',name:item.name}))}>阅读与编辑</Button></article>)}</div>:<Empty title="还没有匹配的笔记">也可以直接在对话中说“帮我记住”。</Empty>}
+    {more && !loading && <Button onClick={()=>load(activeQuery,items.length)}>继续浏览笔记</Button>}
     {editing&&<NoteEditor note={editing} close={()=>setEditing(null)} onSaved={()=>load()}/>}
   </>;
 }

@@ -133,9 +133,11 @@ function App() {
   }
   useEffect(()=>{
     if(!hasState)return;
-    const hash=()=>{const id=new URLSearchParams(location.hash.slice(1)).get('message');if(id)void openMessage(id).catch(e=>toast(e.message,true));else{const name=location.hash.slice(1);if(navigation.some(n=>n[0]===name))setPage(name);}};
+    const hash=()=>{const params=new URLSearchParams(location.hash.slice(1)),id=params.get('message'),note=params.get('note');
+      if(note){setPage('memory');void openNote(note).catch(e=>toast(e.message,true));}
+      else if(id)void openMessage(id).catch(e=>toast(e.message,true));else{const name=location.hash.slice(1);if(navigation.some(n=>n[0]===name))setPage(name);}};
     hash();window.addEventListener('hashchange',hash);return()=>window.removeEventListener('hashchange',hash);
-  },[hasState,openMessage,toast]);
+  },[hasState,openMessage,openNote,toast]);
   if(!state)return <div className="startup"><img src="/icon.svg" alt=""/><h1>CyberBoss</h1><p>{connectionError||'正在连接你的本地工作台…'}</p>{connectionError&&<button onClick={()=>void refresh()}>重新连接</button>}</div>;
   const humanTaskIds = new Set(state.jobs.filter(job => job.todoVisibility === 'show').map(job => job.taskId));
   const hiddenTaskIds = new Set(state.jobs.filter(job => job.taskId && !humanTaskIds.has(job.taskId) && (job.todoVisibility === 'hide'
@@ -155,7 +157,7 @@ function App() {
     {editingJob&&<JobEditor job={editingJob} close={()=>editJob(null)}/>}
     {ackJob&&<Acknowledge job={state.jobs.find(j=>j.id===ackJob.id)||ackJob} close={()=>acknowledgeJob(null)}/>}
     {editingTask&&<TaskEditor task={editingTask} close={()=>setEditingTask(null)}/>}
-    {editingNote&&<NoteEditor note={editingNote} close={()=>setEditingNote(null)} onSaved={()=>setNoteRevision(n=>n+1)}/>}
+    {editingNote&&<NoteEditor key={editingNote.name} note={editingNote} close={()=>setEditingNote(null)} onSaved={()=>setNoteRevision(n=>n+1)}/>}
     {sourceView&&<SourceViewer sourceRef={sourceView} close={()=>setSourceView(null)} standalone/>}
     {selectedRun&&<Dialog title="执行记录" onClose={()=>setSelectedRun(null)} wide><RunProgress run={selectedRun} expanded/></Dialog>}
     {searching && <SearchDialog close={() => setSearching(false)} savedState={searchState} onRemember={setSearchState}/>}

@@ -87,6 +87,21 @@ async function startDesktop(config) {
         const body = await readBody(req, url.pathname === "/api/chat" ? CHAT_BODY_LIMIT : undefined);
         let result;
         switch (url.pathname) {
+          case '/api/library-pages/open': {
+            if (auth || req.headers.origin !== origin) throw new Error('请在工作台页面点击打开网页');
+            if (typeof body.id !== 'string' || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(body.id))
+              throw new Error('本机网页编号无效');
+            const library = path.join(fs.realpathSync(dir), 'library-pages');
+            const registered = path.join(library, body.id + '.html');
+            if (!fs.existsSync(registered) || fs.realpathSync(registered) !== registered || !fs.statSync(registered).isFile())
+              throw new Error('工作台数据目录中未找到已登记的网页');
+            const opener = process.platform === 'win32' ? path.join(process.env.SystemRoot, 'explorer.exe')
+              : process.platform === 'darwin' ? 'open' : 'xdg-open';
+            const child = require('child_process').spawn(opener, [registered], { detached:true, stdio:'ignore', windowsHide:true });
+            await new Promise((resolve,reject) => { child.once('error',reject); child.once('spawn',resolve); });
+            child.unref();
+            return json(res,200,{ dispatched:true });
+          }
           case '/api/procrastination':
             if (auth) throw new Error('请从速查表选择操作');
             if (body.action === 'save') result = app.procrastination.save(body);
