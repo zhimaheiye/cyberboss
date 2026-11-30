@@ -1,44 +1,121 @@
 import React, { useRef, useState } from 'react';
-import { Plus, Search, Check, RotateCcw, ExternalLink, MessageSquare, CalendarDays, RefreshCw, History, Compass, Network, Columns3, List } from 'lucide-react';
-import { useWorkbench, api, tool, titleOf, descriptionOf, localDate, Button, Badge, Dialog, Form, Field, openTaskBoard, fmt } from './shared';
+import { Plus, Search, Check, RotateCcw, ExternalLink, MessageSquare, CalendarDays, RefreshCw, History, Compass, Network, Columns3, List, ArrowLeft, Pencil, Bell } from 'lucide-react';
+import { useWorkbench, api, tool, titleOf, descriptionOf, localDate, Button, Badge, Dialog, Form, Field, openTaskBoard, fmt, labels } from './shared';
 import TaskHistory, { completionAuthor } from './TaskHistory';
 import { Connections } from './Search';
 import { LinkText } from './LocalLinks';
 import TaskDateFields from './TaskDateFields';
 import AppReminder from './AppReminder';
+import { completionLabel, useTaskCompletion } from './taskCompletion';
 
-export function TaskEditor({ task, close }) {
-  const { refreshTasks, toast, openGuide, openGraph } = useWorkbench();
+function TaskEditDialog({ task, close, saved, trashed }) {
+  const { refreshTasks, toast } = useWorkbench();
   const [removing, setRemoving] = useState(false);
-  function showGraph(event) {
-    const fields = new FormData(event.currentTarget.form);
-    const original = { title:titleOf(task), description:descriptionOf(task), date:task.due?.date || '', time:task.due?.time || '' };
-    const changed = Object.entries(original).some(([key, value]) => (fields.get(key) || '') !== value);
-    if (changed && !window.confirm('待办有未保存的修改。放弃这些修改并打开关系图谱？')) return;
-    close();
-    openGraph(`task:${encodeURIComponent(task.id)}`);
-  }
-  return <Dialog title="编辑待办" onClose={close}><Form footer={<Button onClick={showGraph}><Network size={15}/>在图谱中查看</Button>} onSave={async data => {
-    const date = data.get('date'), time = data.get('time');
-    await api('tasks/edit', { id:task.id, expected:task, patch:{ title:data.get('title'), description:data.get('description'),
-      due:date ? { date, ...(time ? { time, tz:'Asia/Shanghai' } : {}) } : null } });
-    await refreshTasks(); toast('待办已保存'); close();
+  const initialDate = task.due?.local_date || task.due?.date || '';
+  const initialTime = task.due?.local_time || task.due?.time || '';
+  return <Dialog title="编辑待办" onClose={close}><Form footer={<Button onClick={close}>取消</Button>} onSave={async data => {
+    const date = data.get('date') || '', time = data.get('time') || '';
+    const patch = { title:data.get('title'), description:data.get('description') };
+    if (date !== initialDate || time !== initialTime) patch.due = date ? { date, ...(time ? { time, tz:'Asia/Shanghai' } : {}) } : null;
+    const event = await api('tasks/edit', { id:task.id, expected:task, patch });
+    saved({ ...task, ...event.after, untrusted_text: { ...task.untrusted_text, title: event.after.title, description: event.after.description } });
+    await refreshTasks(); toast('待办已保存');
   }}><Field label="标题" name="title" defaultValue={titleOf(task)} required maxLength={300}/><Field label="任务说明 · 背景、目标与完成条件"><textarea name="description" rows={7} placeholder="想解决什么、已有资料、限制，以及做到什么程度算完成…" defaultValue={descriptionOf(task)}/></Field>
-    <TaskDateFields initialDate={task.due?.date} initialTime={task.due?.time}/>
+    <TaskDateFields initialDate={initialDate} initialTime={initialTime}/>
     {task.recurrence && <p className="muted">周期：{task.recurrence}</p>}</Form>
-    <div className="actions">
-      {!task.completed && <Button onClick={() => { close(); openGuide(task); }}><Compass size={16}/>卡住了，看看怎么办</Button>}
-      <Button onClick={()=>setRemoving(true)}>移到回收站</Button>
-    </div>
+    <div className="actions"><Button className="text-button" onClick={()=>setRemoving(true)}>移到回收站</Button></div>
     {removing&&<Dialog title="移到回收站" onClose={()=>setRemoving(false)}><p>将「{titleOf(task)}」移到 OpenTodo 回收站，可在完整看板恢复。</p><Button onClick={async()=>{
-      await api('tasks/trash',{id:task.id,expected:task});close();await refreshTasks();toast('已移到回收站');
+      await api('tasks/trash',{id:task.id,expected:task});trashed();await refreshTasks();toast('已移到回收站');
     }}>确认移入</Button></Dialog>}
-    <AppReminder source="task" id={task.id}/>
-    <Connections sourceRef={`task:${encodeURIComponent(task.id)}`} title={titleOf(task)} onChat={close}/><h3>完成与更正记录</h3><TaskHistory taskId={task.id}/></Dialog>;
+  </Dialog>;
+}
+
+function reminderTiming(job) {
+  if (job.status !== 'active') return labels[job.status] || job.status;
+  const now = Date.now(), next = Date.parse(job.nextRunAt);
+  const until = Date.parse(job.activeUntil), start = Date.parse(job.activeFrom), quiet = Date.parse(job.suppressUntil);
+  if (until <= now) return '有效期已结束';
+  if (quiet > now) return '静默至 ' + fmt(job.suppressUntil);
+  if (start > now && !(next >= start)) return fmt(job.activeFrom) + ' 开始生效';
+  if (job.schedule?.type === 'manual') return '手动或事件触发';
+  if (job.schedule?.type === 'once' && !job.nextRunAt) return '本次定时已结束';
+  if (!Number.isFinite(next) || next > until) return '暂无下次排期';
+  return (next < now ? '已到点 · ' : '下次 ') + fmt(job.nextRunAt);
+}
+
+function TaskReminders({ task }) {
+  const { state, editJob } = useWorkbench();
+  const jobs = state.jobs.filter(job => job.kind === 'reminder' && job.taskId === task.id);
+  const current = [], past = [];
+  for (const job of jobs) {
+    const ended = job.status === 'done' || Date.parse(job.activeUntil) <= Date.now()
+      || (job.status === 'active' && job.schedule?.type === 'once' && !job.nextRunAt);
+    (ended ? past : current).push(job);
+  }
+  function add() {
+    const date = task.due?.local_date || task.due?.date, time = task.due?.local_time || task.due?.time || '09:00';
+    const due = date ? Date.parse(`${date}T${time}+08:00`) : NaN;
+    const now = Date.now(), hour = 3600000;
+    const at = new Date(due > now ? due : (Math.floor(now / hour) + 1) * hour).toISOString();
+    editJob({ taskId:task.id, kind:'reminder', title:titleOf(task), notificationText:titleOf(task),
+      status:'active', timezone:'Asia/Shanghai',
+      onlyIfTaskOpen:!(task.recurrence || task.series_id || task.occurrence_date || task.habit), schedule:{type:'once', at} });
+  }
+  const row = job => <li key={job.id}><Button className="task-reminder-row" onClick={() => editJob(job)}
+    aria-label={`编辑提醒 · ${job.title}`}><strong>{job.title}</strong><small>{reminderTiming(job)}</small><Pencil size={14}/></Button></li>;
+  if (task.completed && !jobs.length) return null;
+  return <section className="task-reminders" aria-label="到点提醒">
+    <div className="section-heading"><h3>到点提醒</h3>{!task.completed && <Button onClick={add}><Plus size={15}/>添加到点提醒</Button>}</div>
+    {current.length > 0 && <ul>{current.map(row)}</ul>}
+    {past.length > 0 && <details><summary>已结束的排期 · {past.length}</summary><ul>{past.map(row)}</ul></details>}
+  </section>;
+}
+
+export function TaskEditor({ task, onSaved, close, reminder, reminderReturnLabel = '返回提醒', originTool, onLeave = close }) {
+  const { state, openGuide, openGraph } = useWorkbench();
+  const { change, confirm } = useTaskCompletion();
+  const [editing, setEditing] = useState(false), [historyOpen, setHistoryOpen] = useState(false);
+  const title = titleOf(task), description = descriptionOf(task), ref = `task:${encodeURIComponent(task.id)}`;
+  const due = [task.due?.local_date || task.due?.date, task.due?.local_time || task.due?.time].filter(Boolean).join(' ');
+  const completeText = reminder && task.recurrence
+    ? (due ? '完成 ' + due + ' 这期' : '完成当前一期')
+    : completionLabel(task);
+  return <Dialog title={title} onClose={close} wide>
+    <div className="task-detail">
+      {(originTool || reminder) && <Button className="text-button task-origin" onClick={close}>
+        <ArrowLeft size={15}/>{originTool ? '返回工具 · ' + originTool.title : reminderReturnLabel}</Button>}
+      <div className="task-detail-status">
+        <Badge>{task.completed ? completionAuthor(task.completionRecord) : '待完成'}</Badge>
+        {due && <span><CalendarDays size={15}/>{task.recurrence && !task.completed ? '当前期 · ' : ''}{due}</span>}
+        {task.recurrence && <span>周期 · {task.recurrence}</span>}
+        {task.completed_at && <time dateTime={task.completed_at}>完成于 {fmt(task.completed_at)}</time>}
+      </div>
+      {description && <p className="task-description"><LinkText text={description}/></p>}
+      <div className="actions task-detail-actions">
+        {!task.completed && <Button className="primary" onClick={() => change(task, close)}><Check size={16}/>{completeText}</Button>}
+        {task.completed && task.completionRecord?.actor !== 'user' && <Button className="primary" onClick={() => confirm(task, close)}><Check size={16}/>我确认已完成</Button>}
+        {task.completed && <Button onClick={() => change(task, close)}><RotateCcw size={15}/>重新打开</Button>}
+        <Button onClick={() => setEditing(true)}><Pencil size={15}/>编辑待办</Button>
+      </div>
+      {reminder && <details className="task-reminder-original"><summary><Bell size={14}/>提醒原文 <small>{fmt(reminder.createdAt)}</small></summary>
+        <p className="preserve-lines"><LinkText text={reminder.text}/></p></details>}
+      <Connections sourceRef={ref} title={title} onChat={onLeave}/>
+      <TaskReminders task={task}/>
+      <div className="actions task-detail-links">
+        <Button className="text-button" onClick={() => { onLeave(); openGraph(ref); }}><Network size={15}/>在图谱中查看</Button>
+        {!task.completed && <Button className="text-button" onClick={() => { onLeave(); openGuide(task); }}><Compass size={15}/>卡住了，看看怎么办</Button>}
+      </div>
+      {state.foreground?.supported && <details className="task-detail-history"><summary>按使用中的应用提醒</summary><AppReminder source="task" id={task.id}/></details>}
+      <details className="task-detail-history" onToggle={event=>setHistoryOpen(event.currentTarget.open)}>
+        <summary>完成与更正记录</summary>{historyOpen && <TaskHistory taskId={task.id}/>}
+      </details>
+    </div>
+    {editing && <TaskEditDialog task={task} close={()=>setEditing(false)} saved={updated=>{onSaved(updated);setEditing(false);}} trashed={close}/>}
+  </Dialog>;
 }
 export default function Tasks() {
-  const { tasks, hiddenTaskCount, taskError, taskLoading, includeCompleted, setIncludeCompleted, refreshTasks, go } = useWorkbench();
-  const [query, setQuery] = useState(''), [editing,setEditing] = useState(null), [view,setView] = useState('board'), [createKey,setCreateKey]=useState(0);
+  const { tasks, hiddenTaskCount, taskError, taskLoading, includeCompleted, setIncludeCompleted, refreshTasks, go, openTask } = useWorkbench();
+  const [query, setQuery] = useState(''), [view,setView] = useState('board'), [createKey,setCreateKey]=useState(0);
   const [reviewAI, setReviewAI] = useState(false), [historyTask, setHistoryTask] = useState(null);
   const creation = useRef(null);
   const today = localDate();
@@ -70,54 +147,37 @@ export default function Tasks() {
     </div>
     {taskError && <div className="alert error" role="alert">{taskError}</div>}
     {(!taskLoading || tasks.length>0) && <div className={view==='board'?'task-board':'task-list'}>{groups.map(([id,label,items])=>
-      <TaskGroup key={id} id={id} label={label} items={items} edit={setEditing} history={setHistoryTask}/>
+      <TaskGroup key={id} id={id} label={label} items={items} open={openTask} history={setHistoryTask}/>
     )}</div>}
-    {editing&&<TaskEditor task={editing} close={()=>setEditing(null)}/>}{historyTask&&<Dialog title={`完成与更正 · ${titleOf(historyTask)}`} onClose={()=>setHistoryTask(null)} wide><TaskHistory taskId={historyTask.id}/></Dialog>}</div>;
+    {historyTask&&<Dialog title={`完成与更正 · ${titleOf(historyTask)}`} onClose={()=>setHistoryTask(null)} wide><TaskHistory taskId={historyTask.id}/></Dialog>}</div>;
 }
 
-function TaskGroup({id,label,items,edit,history}) {
+function TaskGroup({id,label,items,open,history}) {
   const [limit,setLimit] = useState(20);
   return <section className="task-column" data-group={id}>
     <h2>{label}<span>{items.length}</span></h2>
-    {items.slice(0,limit).map(task=><TaskCard key={task.id} task={task} edit={edit} history={history}/>)}
+    {items.slice(0,limit).map(task=><TaskCard key={task.id} task={task} open={open} history={history}/>)}
     {!items.length && <div className="column-empty">暂无事项</div>}
     {items.length > limit && <button type="button" className="collection-more secondary" onClick={()=>setLimit(limit+20)}>展开更多 · 剩余 {items.length-limit} 项</button>}
   </section>;
 }
 
-function TaskCard({task,edit,history}) {
-  const {refreshTasks, refresh, ask, toast} = useWorkbench();
+function TaskCard({task,open,history}) {
+  const {ask} = useWorkbench();
+  const { change, confirm } = useTaskCompletion();
   const title = titleOf(task), description = descriptionOf(task);
-  const actionLabel = task.completed ? '重新打开' : '完成本次';
-  async function changeCompletion() {
-    const action = task.completed ? 'opentodo_reopen_tasks' : 'opentodo_complete_tasks';
-    await tool(action,{
-      ids:[task.id],
-      completion_evidence:task.completed?'用户在待办页重新打开':'用户在待办页确认本次完成',
-      ...(task.completed?{}:{timezone:'Asia/Shanghai'}),
-    });
-    await refreshTasks();
-    toast(task.recurrence&&!task.completed?'本期已完成，周期继续保留':'待办状态已更新');
-  }
-  async function confirm() {
-    await api('tasks/confirm',{taskId:task.id,eventId:task.completionRecord?.id||null,completedAt:task.completed_at});
-    await refresh();await refreshTasks();toast('已记录你的确认');
-  }
-  async function open() {
-    const {task:detail} = await tool('opentodo_get_task',{id:task.id,timezone:'Asia/Shanghai'});
-    edit(detail);
-  }
+  const actionLabel = completionLabel(task);
   return <article className={`task-card ${task.completed?'completed':''}`}>
     <div className="task-card-heading">
-      <Button className="task-check" title={actionLabel} aria-label={`${actionLabel} · ${title}`} onClick={changeCompletion}>
+      <Button className="task-check" title={actionLabel} aria-label={`${actionLabel} · ${title}`} onClick={() => change(task)}>
         {task.completed?<RotateCcw size={16}/>:<Check size={16}/>}
       </Button>
-      <Button className="task-title" onClick={open}>{title}</Button>
+      <Button className="task-title" onClick={() => open(task.id)}>{title}</Button>
     </div>
     {description && <p className="line-clamp"><LinkText text={description}/></p>}
     {task.completed && <div className="task-completion"><Badge>{completionAuthor(task.completionRecord)}</Badge>
       <small title={task.completed_at}>{fmt(task.completed_at)}</small>
-      {task.completionRecord?.actor!=='user' && <Button onClick={confirm}>我确认已完成</Button>}
+      {task.completionRecord?.actor!=='user' && <Button onClick={()=>confirm(task)}>我确认已完成</Button>}
     </div>}
     <div className="task-card-footer">
       <small><CalendarDays size={13}/>{task.due?.date||'未安排日期'} {task.due?.time||''}{task.recurrence?' · 循环':''}</small>

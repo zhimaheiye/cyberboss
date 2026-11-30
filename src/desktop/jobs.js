@@ -90,6 +90,9 @@ class JobService {
     };
     if (!job.title || job.title.length > 300 || job.instructions.length > 50000) throw new Error("请填写标题，执行说明最多 5 万字");
     if (!KINDS.includes(job.kind) || !STATUSES.includes(job.status)) throw new Error("任务类型或状态不正确");
+    if (input.onlyIfTaskOpen !== undefined && typeof input.onlyIfTaskOpen !== 'boolean') throw new Error('仅在待办未完成时提醒的设置无效');
+    job.onlyIfTaskOpen = job.kind === 'reminder' && job.schedule?.type === 'once' && !!job.taskId.trim()
+      && (input.onlyIfTaskOpen ?? (job.taskId === existing?.taskId && existing?.onlyIfTaskOpen === true));
     if (!['auto', 'show', 'hide'].includes(job.todoVisibility)) throw new Error('待办显示方式无效');
     if (!['codex', 'magpie', 'auto'].includes(job.executor)) throw new Error('执行方式无效');
     if (actor === 'agent' && (job.executor !== (existing?.executor || 'codex') || job.magpieModel !== (existing?.magpieModel || ''))) throw new Error('任务的模型分配由用户在事项编辑中设置，Agent 可以提出建议');

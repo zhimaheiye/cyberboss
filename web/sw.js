@@ -1,4 +1,4 @@
-const CACHE = 'cyberboss-shell-v8';
+const CACHE = 'cyberboss-shell-v9';
 const NOTICES = 'cyberboss-notices-v1';
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(['/', '/app.js', '/style.css', '/views.css', '/graph.css', '/icon.svg', '/manifest.webmanifest'])));
@@ -32,7 +32,7 @@ function notify(data) {
     const key = new Request(`${self.location.origin}/notice/${encodeURIComponent(data.id)}`);
     if (await cache.match(key) || !await mayDisplay(data.id)) return;
     await self.registration.showNotification(data.title || 'CyberBoss', {
-      body: data.body || '', tag: data.id, icon: '/icon.svg', data: { url: `/#message=${encodeURIComponent(data.id)}` },
+      body: data.body || '', tag: data.id, icon: '/icon.svg', data: { url: `/#reminder=${encodeURIComponent(data.id)}` },
     });
     await cache.put(key, new Response('shown'));
     const entries = await cache.keys();
@@ -53,8 +53,25 @@ self.addEventListener('notificationclick', event => {
   if (target.origin !== self.location.origin) return;
   event.waitUntil((async () => {
     const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
-    const existing = windows.find(w => new URL(w.url).origin === target.origin);
-    if (existing) { await existing.navigate(target.href); await existing.focus(); }
-    else await self.clients.openWindow(target.href);
+    const candidates = windows.filter(client => {
+      const url = new URL(client.url);
+      return url.origin === target.origin && url.pathname === '/';
+    });
+    const existing = candidates.find(client => client.focused) || candidates[0];
+    if (!existing) { await self.clients.openWindow(target.href); return; }
+    try { await existing.focus(); } catch { await self.clients.openWindow(target.href); return; }
+    const params = new URLSearchParams(target.hash.slice(1)), id = params.get('reminder') || params.get('message');
+    if (id) {
+      // An already loaded workbench can open the reminder above the user's current page and drafts.
+      const received = await new Promise(resolve => {
+        const channel = new MessageChannel();
+        const finish = ok => { clearTimeout(timer); channel.port1.close(); resolve(ok); };
+        const timer = setTimeout(() => finish(false), 800);
+        channel.port1.onmessage = () => finish(true);
+        try { existing.postMessage({type:'open-reminder', id}, [channel.port2]); } catch { finish(false); }
+      });
+      if (received) return;
+    }
+    if (!await existing.navigate(target.href).catch(() => null)) await self.clients.openWindow(target.href);
   })());
 });

@@ -35,7 +35,8 @@ class TaskHistory {
       const cookie = await this.todo.browserSession();
       const { task } = await this.todo.call('get_task', { id, timezone:'Asia/Shanghai' });
       const editable = t => ({ title:t.untrusted_text?.title || t.title || '', description:t.untrusted_text?.description || t.description || '',
-        due:t.due || null, completed:!!t.completed, recurrence:t.recurrence || null });
+        due:t.due ? { date:t.due.date, time:t.due.time || null, tz:t.due.tz || null } : null,
+        completed:!!t.completed, recurrence:t.recurrence || null });
       if (!expected || JSON.stringify(editable(task)) !== JSON.stringify(editable(expected))) throw new Error('待办已变化，请重新打开后操作');
       let changes;
       if (!trash) {
@@ -105,13 +106,19 @@ class TaskHistory {
     if (!MUTATIONS.has(name)) return this.decorateResult(name, await this.todo.call(name, args));
     const context = this.context(actor, args);
     if (actor !== 'user' && name !== 'create_tasks' && !context.evidence.trim()) throw new Error('请填写 completion_evidence，说明完成或更正的实际依据');
-    const { completion_evidence, user_confirmation_quote, ...upstream } = args;
+    const { completion_evidence, user_confirmation_quote, expected_task_state: expected, ...upstream } = args;
     return this.serial(async () => {
       const before = new Map();
       if (name !== 'create_tasks') {
         if (!Array.isArray(args.ids) || !args.ids.length || args.ids.length > 50) throw new Error('请选择 1～50 个任务');
         for (const id of new Set(args.ids)) {
           const { task } = await this.todo.call('get_task', { id, timezone: args.timezone || 'Asia/Shanghai' });
+          if (expected && (args.ids.length !== 1 || !!task.completed !== expected.completed ||
+              (task.completed_at || null) !== expected.completedAt || (task.due?.date || null) !== expected.date ||
+              (task.due?.time || null) !== expected.time || (task.due?.tz || null) !== expected.tz ||
+              (task.recurrence || null) !== expected.recurrence)) {
+            throw new Error('待办的状态、日期或周期已变化。请重新打开待办，查看当前这期。');
+          }
           if (name === 'reopen_tasks' && context.actor === 'agent') {
             const previous = this.decorate(task).completionRecord;
             if (previous && (previous.actor === 'user' || previous.basis === 'user_statement') && !context.userQuote) {

@@ -4,7 +4,7 @@ import { LayoutDashboard, CheckSquare, Workflow, MessagesSquare, BookOpen, Histo
 const groups = [
   ['日常', [
     ['overview', '今天', LayoutDashboard], ['tasks', '待办事项', CheckSquare],
-    ['chat', '对话与提醒', MessagesSquare], ['jobs', '交给 Agent', Workflow], ['timeline', '生活时间线', History],
+    ['chat', '对话', MessagesSquare], ['jobs', '交给 Agent', Workflow], ['timeline', '生活时间线', History],
   ]],
   ['资料', [
     ['tools', '工具箱', Wrench], ['memory', '笔记', BookOpen], ['graph', '关系图谱', Network],
@@ -16,13 +16,13 @@ const groups = [
 const settings = ['settings', '设置', Settings2];
 export const pageNames = new Map([...groups.flatMap(([, pages]) => pages), settings].map(([id, label]) => [id, label]));
 
-function NavContents({ page, go, search, unread, connected, onClose }) {
+function NavContents({ page, go, search, connected, onClose }) {
   function navLink([id, label, Icon]) {
     return <a key={id} href={`#${id}`} aria-current={page === id ? 'page' : undefined} onClick={event => {
       if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
       event.preventDefault();
       go(id);
-    }}><Icon size={17}/><span>{label}</span>{id === 'chat' && unread > 0 && <b aria-label={`${unread} 条未读`}>{unread}</b>}</a>;
+    }}><Icon size={17}/><span>{label}</span></a>;
   }
   return <>
     <div className="nav-brand"><a href="#overview" aria-label="CyberBoss 工作台首页" onClick={event=>{

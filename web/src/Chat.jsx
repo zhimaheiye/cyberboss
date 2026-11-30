@@ -81,14 +81,13 @@ function Approval({ approval }) {
       : <div className="actions"><Button className="primary" onClick={async () => { await api('approval', { id: approval.requestId, accept:true }); await refresh(); }}>允许这一次</Button><Button onClick={async () => { await api('approval', { id: approval.requestId, accept:false }); await refresh(); }}>拒绝</Button></div>}
   </div>;
 }
-export default function Chat({ active, inboxRequest }) {
-  const { state, connected, refresh, toast, draft, clearDraft, openMessage, messageFocus } = useWorkbench();
-  const [sending, setSending] = useState(false), [stopping, setStopping] = useState(false), [inbox, setInbox] = useState(false);
-  const [filter,setFilter]=useState('all'),[unreadOnly,setUnreadOnly]=useState(false);
-  useEffect(()=>{if(inboxRequest)setInbox(true);},[inboxRequest]);
+export default function Chat({ active }) {
+  const { state, connected, refresh, toast, draft, clearDraft, messageFocus } = useWorkbench();
+  const [sending, setSending] = useState(false), [stopping, setStopping] = useState(false);
+  const [filter,setFilter]=useState('all');
   useEffect(()=>{
     if(!messageFocus)return;
-    setFilter('all');setInbox(false);
+    setFilter('all');
     let inner;const frame=requestAnimationFrame(()=>{inner=requestAnimationFrame(()=>document.getElementById(`message-${messageFocus.id}`)?.scrollIntoView({block:'center',behavior:'smooth'}));});
     return()=>{cancelAnimationFrame(frame);if(inner)cancelAnimationFrame(inner);};
   },[messageFocus]);
@@ -127,7 +126,6 @@ export default function Chat({ active, inboxRequest }) {
     onCancel:async () => { setStopping(true); try { await api('chat/cancel', {}); await refresh(); } catch(error) { toast(error.message,true); } finally { setStopping(false); } },
   });
   useEffect(() => { if (draft) { setFilter('all');runtime.thread.composer.setText(draft); clearDraft(); } }, [draft, runtime, clearDraft]);
-  const notices = state.messages.filter(m => ['proactive','reminder'].includes(m.kind) && (!unreadOnly || m.unread)).slice(-80).reverse();
   return <div className="chat-page" hidden={!active}>
     <AssistantRuntimeProvider runtime={runtime}><ThreadPrimitive.Root className="thread">
       <div className="chat-topbar">
@@ -153,9 +151,5 @@ export default function Chat({ active, inboxRequest }) {
         </ComposerPrimitive.AttachmentDropzone></ComposerPrimitive.Root><p className="composer-caption">{!connected ? '本机服务未连接，草稿保留在当前页面' : state.agent.background ? '后台任务继续运行，可以在这里对话' : '图片与对话保存在这台电脑 · 支持 PNG / JPEG / WebP'}</p>
       </div>
     </ThreadPrimitive.Root></AssistantRuntimeProvider>
-    {inbox && <aside className="inbox"><div className="section-heading"><h2>提醒箱</h2><button className="icon-button" aria-label="关闭提醒箱" onClick={() => setInbox(false)}><X size={18}/></button></div>
-      <div className="actions"><label className="check"><input type="checkbox" checked={unreadOnly} onChange={e=>setUnreadOnly(e.target.checked)}/>只看未读</label><Button onClick={async()=>{await api('read-all',{before:new Date().toISOString()});await refresh();}}>全部已读</Button></div>
-      {notices.length ? notices.map(m=><article className="inbox-item" key={m.id}><Button className={m.unread?'notice unread':'notice'} onClick={()=>openMessage(m.id)}><span>{m.text.slice(0,160)}</span><small>{fmt(m.createdAt)} · {m.unread?'未读':'已读'}{m.pushStatus==='failed'?' · 推送失败，消息已保留':''}</small></Button><ReminderActions message={m}/></article>) : <Empty>有新提醒时会留在这里。</Empty>}
-    </aside>}
   </div>;
 }

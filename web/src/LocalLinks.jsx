@@ -17,7 +17,7 @@ export function safeHref(value) {
 export function WorkspaceLink({ href, children, ...props }) {
   const safe = safeHref(href), local = /^obsidian:/i.test(safe);
   const page = libraryPage.exec(safe);
-  if (page) return <Button className="text-button" onClick={()=>api('library-pages/open',{id:page[1]})}>{children}</Button>;
+  if (page) return <Button className={props.className || 'text-button'} title={props.title} aria-label={props['aria-label']} onClick={()=>api('library-pages/open',{id:page[1]})}>{children}</Button>;
   return safe ? <a {...props} href={safe} target={local ? undefined : '_blank'} rel="noreferrer noopener">{children}</a> : <span>{children}</span>;
 }
 function pieces(text) {

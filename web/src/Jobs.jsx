@@ -1,11 +1,12 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import RunProgress from './RunProgress';
 import WorkDetail, { Decision } from './WorkDetail';
 import { MagpieModelField } from './MagpieSettings';
 import { canHandleToday } from './HandledToday';
 import JobActions from './JobActions';
+import { SearchDialog } from './Search';
 import { Plus, Download, Clock3, Search, ChevronRight } from 'lucide-react';
-import { useWorkbench, api, tool, Button, Badge, Dialog, Form, Field, Empty, labels, fmt, localDate } from './shared';
+import { useWorkbench, api, tool, Button, Badge, Dialog, Form, Field, Empty, labels, fmt, localDate, titleOf } from './shared';
 import { presets, weekdays, shiftLocalDate, monthEndLocalDate, readScheduleFields, buildSchedule, describeSchedule } from './jobSchedule';
 
 function initialScheduleFields(job) {
@@ -78,8 +79,8 @@ function ScheduleFields({ fields, setFields, onPresetChange }) {
   </>;
 }
 
-export function JobEditor({ job, close }) {
-  const { state, refresh, toast }=useWorkbench();
+export function JobEditor({ job, close, taskTitle }) {
+  const { state, tasks, refresh, toast }=useWorkbench();
   const [executor,setExecutor]=useState(job.executor||'codex'),[magpieModel,setMagpieModel]=useState(job.magpieModel||''),[models,setModels]=useState(state.magpie?.models||[]);
   const [initialFields] = useState(() => initialScheduleFields(job));
   const [fields, setFields] = useState(initialFields);
@@ -88,6 +89,24 @@ export function JobEditor({ job, close }) {
   const statusEdited = useRef(false);
   const [instructions, setInstructions] = useState(job.instructions || '');
   const [notificationText, setNotificationText] = useState(job.notificationText ?? '');
+  const [taskId, setTaskId] = useState(job.taskId || '');
+  const [onlyIfOpen,setOnlyIfOpen]=useState(job.onlyIfTaskOpen === true);
+  const [chosenTask, setChosenTask] = useState(null);
+  const [choosingTask, setChoosingTask] = useState(false);
+  function bindTask(id) {
+    if (id !== taskId) setOnlyIfOpen(false);
+    setTaskId(id);
+  }
+  const listedTask = tasks.find(task => task.id === taskId);
+  const taskName = listedTask ? titleOf(listedTask) : chosenTask?.id === taskId ? chosenTask.title : '';
+  useEffect(() => {
+    if (!taskId || taskId !== job.taskId || taskName) return;
+    let current = true;
+    tool('opentodo_get_task', { id:taskId, timezone:'Asia/Shanghai' }).then(({ task }) => {
+      if (current && task) setChosenTask({ id:taskId, title:titleOf(task) });
+    }).catch(() => {}); // Keep the saved ID editable if OpenTodo is unavailable.
+    return () => { current = false; };
+  }, [taskId, job.taskId, taskName]);
   const [gap,setGap]=useState(job.minimumGapMinutes??1440);
   const [cadence,setCadence]=useState(job.notificationCadence || (Number(job.minimumGapMinutes ?? 1440) === 1440 ? 'daily' : 'interval'));
   const reminder = kind === 'reminder';
@@ -102,39 +121,57 @@ export function JobEditor({ job, close }) {
       setCadence('interval');
     }
   };
-  return <Dialog title={job.id?'编辑托管事项':'新建托管事项'} onClose={close} wide><Form onSave={async d=>{
+  const taskReminder = !!taskTitle && reminder;
+  return <Dialog title={taskReminder ? (job.id ? '编辑到点提醒' : '添加到点提醒') : job.id?'编辑托管事项':'新建托管事项'} onClose={close} wide><Form submit={taskReminder?'保存提醒':'保存'} onSave={async d=>{
     const schedule = fields === initialFields && job.schedule ? job.schedule : buildSchedule(fields);
     const minimumGapMinutes = reminder && (gap === '' || !Number.isFinite(Number(gap)) || Number(gap) < 0) ? job.minimumGapMinutes ?? 1440 : Number(gap);
-    await api('jobs/save',{...job,executor,magpieModel,title:d.get('title'),kind,status,instructions,notificationText,contexts:d.get('contexts'),taskId:d.get('taskId'),todoVisibility:d.get('todoVisibility'),schedule,timezone:d.get('timezone'),notificationCadence:cadence,minimumGapMinutes,activeFrom:d.get('activeFrom'),activeUntil:d.get('activeUntil'),suppressUntil:d.get('suppressUntil')});
-    await refresh(); toast('托管事项已保存'); close();
+    const advanced = taskReminder ? {} : Object.fromEntries(['contexts','todoVisibility','timezone','activeFrom','activeUntil','suppressUntil'].map(key=>[key,d.get(key)]));
+    await api('jobs/save',{...job,...advanced,executor,magpieModel,title:d.get('title'),kind,status,instructions,notificationText,taskId:taskId.trim(),schedule,
+      onlyIfTaskOpen:!!taskId.trim() && reminder && schedule.type==='once' && onlyIfOpen, notificationCadence:cadence,minimumGapMinutes});
+    await refresh(); toast(taskReminder ? '到点提醒已保存' : '托管事项已保存'); close();
   }}>
-    <Field label="事项名称" name="title" defaultValue={job.title||''} required maxLength={300}/>
-    <div className="field-pair">
+    {taskReminder ? <p className="hint">关联待办 · {taskTitle}</p> : <Field label="事项名称" name="title" defaultValue={job.title||''} required maxLength={300}/>}
+    {!taskReminder && <div className="field-pair">
       <Field label="工作方式"><select value={kind} onChange={event => changeKind(event.target.value)}>{['reminder','watch','operation','opportunity'].map(k=><option key={k} value={k}>{labels[k]}</option>)}</select></Field>
       <Field label="状态"><select value={status} onChange={event => { statusEdited.current = true; setStatus(event.target.value); }}>{['draft','active','paused','blocked','done'].map(k=><option key={k} value={k}>{labels[k]}</option>)}</select></Field>
-    </div>
+    </div>}
     {reminder
       ? <Field label="到点提醒内容" value={notificationText} onChange={event => setNotificationText(event.target.value)} placeholder="留空时发送事项名称"/>
       : <Field label="具体要求、来源与执行边界"><textarea value={instructions} onChange={event => setInstructions(event.target.value)} rows={5} maxLength={50000}/></Field>}
+    {!taskReminder && <div className="form-section"><h3>关联待办</h3>
+      {taskId && <p>{taskName || taskId}</p>}
+      <div className="actions"><Button onClick={() => setChoosingTask(true)}><Search size={15}/>{taskId ? '更换待办' : '选择待办'}</Button>
+        {taskId && <Button className="text-button" onClick={() => bindTask('')}>解除关联</Button>}</div>
+    </div>}
     {!reminder&&<div className="form-section"><h3>交给谁执行</h3><Field label="执行方式"><select value={executor} onChange={e=>setExecutor(e.target.value)}><option value="codex">Codex · 主 Agent</option><option value="auto">自动 · 技能可复用时优先 Magpie</option><option value="magpie">Magpie · 指定 API 模型</option></select></Field>
       {executor!=='codex'&&<><MagpieModelField model={magpieModel} onChange={setMagpieModel} models={models} allowDefault defaultModel={state.magpie?.model}/><Button onClick={async()=>{const r=await api('magpie',{action:'models'});setModels(r.models);await refresh();toast(`已拉取 ${r.models.length} 个模型`);}}>拉取 Magpie 模型</Button>{!state.magpie?.enabled&&<p className="hint">Magpie 尚未启用，请先到设置页选择默认模型并启用；当前执行仍使用 Codex。</p>}<p className="hint">Magpie 使用工作台工具；需要 Codex 独有 MCP 或本地系统操作时交回主 Agent。自动模式按技能状态分配，不额外消耗模型来决定分配。</p></>}
     </div>}
     <div className="form-section">
       <h3>运行时间</h3>
       <ScheduleFields fields={fields} setFields={setFields} onPresetChange={changePreset}/>
-      {reminder ? <p className="muted">到点后直接写入提醒箱并推送浏览器通知，不调用 AI，不受夜间免打扰拦截。</p> : <>
+      {reminder && taskId.trim() && fields.preset==='once' && !listedTask?.recurrence &&
+        <label className="check"><input type="checkbox" checked={onlyIfOpen} onChange={e=>setOnlyIfOpen(e.target.checked)}/>普通待办已完成时跳过这次提醒</label>}
+      {reminder ? (!taskReminder && <p className="muted">到点后直接写入提醒箱并推送浏览器通知，不调用 AI，不受夜间免打扰拦截。</p>) : <>
         <Field label="主动提醒频率"><select value={cadence} onChange={e=>setCadence(e.target.value)}><option value="daily">每天最多一次（按事项时区）</option><option value="interval">按间隔控制</option></select></Field>
         {cadence==='interval'&&<Field label="最小间隔（分钟）"><input type="number" min="0" value={gap} onChange={e=>setGap(e.target.value)} required/></Field>}
       </>}
     </div>
+    {taskReminder && <details className="advanced" open={status !== 'active' || undefined}><summary>提醒名称与状态</summary>
+      <Field label="提醒名称" name="title" defaultValue={job.title||taskTitle} required maxLength={300}/>
+      <Field label="提醒状态"><select value={status} onChange={e=>setStatus(e.target.value)}>{['draft','active','paused','blocked','done'].map(key=><option key={key} value={key}>{labels[key]}</option>)}</select></Field>
+    </details>}
     {reminder && <details className="advanced">
       <summary>备注说明（可选，不触发 AI）</summary>
       <Field label="备注说明"><textarea value={instructions} onChange={event => setInstructions(event.target.value)} rows={3} maxLength={50000}/></Field>
     </details>}
-    <details className="advanced" open={!!job.sourceFile}><summary>上下文与高级设置</summary><Field label="什么情境下可以顺手提起"><textarea name="contexts" rows={2} defaultValue={job.contexts||''}/></Field><Field label="关联待办 ID" name="taskId" defaultValue={job.taskId||''}/><Field label="关联卡片在待办中的显示" hint="自动模式下，周期性后台作业和信息监控只在托管事项中显示；需要亲自处理的关联待办可以保留。"><select name="todoVisibility" defaultValue={job.todoVisibility||'auto'}><option value="auto">自动（常规循环作业隐藏）</option><option value="show">在待办中保留</option><option value="hide">只在托管事项中显示</option></select></Field><Field label="周期时区" name="timezone" defaultValue={job.timezone||'Asia/Shanghai'}/><Field label="静默至（含时区日期时间，可留空）" name="suppressUntil" defaultValue={job.suppressUntil||''}/><Field label="有效窗口开始（含时区日期时间）" name="activeFrom" defaultValue={job.activeFrom||''}/><Field label="有效窗口结束（含时区日期时间）" name="activeUntil" defaultValue={job.activeUntil||''}/>
+    {!taskReminder && <details className="advanced" open={!!job.sourceFile}><summary>上下文与高级设置</summary><Field label="什么情境下可以顺手提起"><textarea name="contexts" rows={2} defaultValue={job.contexts||''}/></Field><Field label="直接填写关联待办 ID" value={taskId} onChange={event => bindTask(event.target.value)}/><Field label="关联卡片在待办中的显示" hint="自动模式下，周期性后台作业和信息监控只在托管事项中显示；需要亲自处理的关联待办可以保留。"><select name="todoVisibility" defaultValue={job.todoVisibility||'auto'}><option value="auto">自动（常规循环作业隐藏）</option><option value="show">在待办中保留</option><option value="hide">只在托管事项中显示</option></select></Field><Field label="周期时区" name="timezone" defaultValue={job.timezone||'Asia/Shanghai'}/><Field label="静默至（含时区日期时间，可留空）" name="suppressUntil" defaultValue={job.suppressUntil||''}/><Field label="有效窗口开始（含时区日期时间）" name="activeFrom" defaultValue={job.activeFrom||''}/><Field label="有效窗口结束（含时区日期时间）" name="activeUntil" defaultValue={job.activeUntil||''}/>
       {job.sourceFile&&<div className="hint"><p>{job.importNote}</p><p>来源：{job.sourceFile} · 原状态：{labels[job.sourceStatus]||job.sourceStatus}</p><pre>{JSON.stringify(job.sourceDefinition,null,2)}</pre></div>}
       {job.acknowledgedValues?.length>0&&<div className="hint">已处理记录<pre>{JSON.stringify(job.acknowledgedValues,null,2)}</pre></div>}
-    </details></Form></Dialog>;
+    </details>}</Form>
+    {choosingTask && <SearchDialog lockedSource="task" close={() => setChoosingTask(false)} choose={item => {
+      setChosenTask(item); bindTask(item.id); setChoosingTask(false);
+    }}/>}
+  </Dialog>;
 }
 export function Acknowledge({job,close}) {
   const {refresh}=useWorkbench();

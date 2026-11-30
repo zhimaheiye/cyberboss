@@ -7,6 +7,7 @@ const { CHAT_BODY_LIMIT, readChatImage } = require("./chat-images");
 const { compileFrontend } = require("./frontend");
 const { readRunHistory } = require("./run-history");
 const { readRelationshipGraph } = require("./relationship-graph");
+const { inboxPage } = require("./inbox");
 
 async function startDesktop(config) {
   // rrule's floating wall-clock dates are evaluated from a stable UTC host zone.
@@ -81,6 +82,8 @@ async function startDesktop(config) {
           const run = app.store.data.runs.find(run => run.id === url.searchParams.get("id"));
           return json(res, 200, await readRunHistory(app.store, run) || null);
         }
+        if (req.method === "GET" && url.pathname === "/api/inbox") return json(res, 200,
+          inboxPage(app.store.data.messages, url.searchParams.get("before"), url.searchParams.get("unread") === "1"));
         if (req.method === "GET" && url.pathname === "/api/message") return json(res, 200, app.store.data.messages.find(m => m.id === url.searchParams.get("id")) || null);
         if (req.method === "GET" && url.pathname === "/api/tools") return json(res, 200, app.tools.listTools());
         if (req.method === "GET" && url.pathname === "/api/task-history") return json(res, 200, app.taskHistory.list({

@@ -1,28 +1,25 @@
 import React from 'react';
 import { ArrowUpRight, Bell, Check, CircleAlert, Compass, MessagesSquare, Workflow } from 'lucide-react';
 import ReminderActions from './ReminderActions';
-import { useWorkbench, tool, Button, Badge, Empty, fmt, localDate, titleOf } from './shared';
+import { useWorkbench, Button, Badge, Empty, fmt, localDate, titleOf } from './shared';
+import { completionLabel, useTaskCompletion } from './taskCompletion';
 
 export default function Overview() {
-  const { state, tasks, taskLoading, taskError, go, ask, openMessage, openInbox, openJob, openTask, openGuide, refreshTasks, toast } = useWorkbench();
+  const { state, tasks, taskLoading, taskError, go, ask, readReminder, openInbox, openJob, openTask, openGuide } = useWorkbench();
+  const { change } = useTaskCompletion();
   const pending = tasks.filter(task => !task.completed);
   const today = localDate();
   const byDueDate = (task) => [task.due?.date || '9999', task.due?.time || '24:00'].join(' ');
   const upcoming = [...pending].sort((a, b) => byDueDate(a).localeCompare(byDueDate(b))).slice(0, 6);
-  const unread = state.messages.filter(message => message.unread);
+  const unread = state.inbox.recentUnread;
   const active = state.jobs.filter(job => job.status === 'active');
   const attention = state.jobs.filter(job => job.status !== 'done' && (['draft', 'blocked'].includes(job.status) || state.work?.[job.id]?.needsUser || state.work?.[job.id]?.subscriptionErrors?.length));
   const counts = [
     ['未完成待办', taskError ? '—' : taskLoading && !tasks.length ? '…' : pending.length, () => go('tasks')],
     ['Agent 跟进中', active.length, () => go('jobs')],
     ['待你处理', attention.length, () => go('jobs')],
-    ['未读提醒', unread.length, openInbox],
+    ['未读提醒', state.inbox.unread, openInbox],
   ];
-  async function complete(task) {
-    await tool('opentodo_complete_tasks', { ids:[task.id], timezone:'Asia/Shanghai', completion_evidence:'用户在首页确认本次完成' });
-    await refreshTasks();
-    toast(task.recurrence ? '本期已完成' : '已完成');
-  }
   return <div className="overview-layout">
     <div className="overview-metrics">{counts.map(([label, count, open]) =>
       <button key={label} onClick={open}><span>{label}</span><strong>{count}</strong><ArrowUpRight size={15}/></button>
@@ -36,7 +33,7 @@ export default function Overview() {
             const date = task.due?.date;
             const dateLabel = date === today ? '今天' : date ? date : '未安排日期';
             return <div key={task.id} className="overview-task">
-              <Button className="task-check" title="完成本次" aria-label={`完成「${titleOf(task)}」本次待办`} onClick={() => complete(task)}><Check size={15}/></Button>
+              <Button className="task-check" title={completionLabel(task)} aria-label={`${completionLabel(task)} · ${titleOf(task)}`} onClick={() => change(task)}><Check size={15}/></Button>
               <Button className="overview-row" onClick={() => openTask(task.id)}><span>{titleOf(task)}<small className={date && date < today ? 'due-past' : ''}>{date && date < today ? '已逾期 · ' : ''}{dateLabel} {task.due?.time}</small></span></Button>
             </div>;
           })}
@@ -48,8 +45,8 @@ export default function Overview() {
       </div>
       <div className="overview-stack">
         <section className="panel"><div className="section-heading"><h2>提醒箱</h2><Button className="text-button" onClick={openInbox}>查看全部<ArrowUpRight size={14}/></Button></div>
-          {unread.length ? unread.slice(-3).reverse().map(message => <article className="overview-reminder" key={message.id}>
-            <Button className="overview-notice" onClick={() => openMessage(message.id)}><Bell size={15}/><span>{message.text.slice(0, 160)}<small>{fmt(message.createdAt)}</small></span></Button>
+          {unread.length ? unread.map(message => <article className="overview-reminder" key={message.id}>
+            <Button className="overview-notice" onClick={() => readReminder(message)}><Bell size={15}/><span>{message.text.slice(0, 160)}<small>{fmt(message.createdAt)}</small></span></Button>
             <ReminderActions message={message}/>
           </article>) : <p className="overview-empty">没有未读提醒</p>}
         </section>

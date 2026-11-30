@@ -20,10 +20,24 @@ class Notifications {
   }
   add(text, kind = "proactive", metadata = {}) {
     const session = this.breathing.current();
+    const job = metadata.jobId && this.store.data.jobs.find(item => item.id === metadata.jobId);
     const message = this.store.add("messages", { role: "assistant", text, kind, unread: true,
       pushStatus: session ? "deferred" : "pending", attempts: 0, ...metadata,
+      ...(metadata.jobId ? { jobTaskId: job?.taskId || null } : {}),
       ...(session ? { breathingSessionId: session.id } : {}) });
     this.changed(); return message;
+  }
+
+  async taskReferences(todo, taskIds) {
+    if (!Array.isArray(taskIds)) return {};
+    const ids = [...new Set(taskIds.filter(id => typeof id === 'string' && id.length > 0 && id.length <= 200))];
+    const reads = await Promise.allSettled(ids.slice(0, 4).map(id => todo.call('get_task', { id, timezone: 'Asia/Shanghai' })));
+    const linkedTasks = [];
+    for (const [i, result] of reads.entries()) {
+      const task = result.status === 'fulfilled' && result.value?.task;
+      if (task && task.id === ids[i] && !task.deleted_at) linkedTasks.push({ id: task.id, title: task.untrusted_text?.title || task.title || '' });
+    }
+    return { ...(linkedTasks.length ? { linkedTasks } : {}), ...(ids.length > linkedTasks.length ? { partialTaskLinks: true } : {}) };
   }
   isQuiet() {
     const { quietStart, quietEnd } = this.store.data.settings;

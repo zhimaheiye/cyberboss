@@ -11,7 +11,7 @@ export async function api(route, body, options = {}) {
   return data;
 }
 export const tool = (name, args) => api('tool', { name, args });
-export const labels = { reminder:'到点提醒', watch:'信息监控', operation:'后台作业', opportunity:'机会式事项', active:'已启用', draft:'待接管', paused:'已暂停', blocked:'需要处理', done:'已结束', completed:'已完成', incomplete:'核验未完成', inconclusive:'尚未确认', succeeded:'已核实', failed:'失败', interrupted:'中断', cancelled:'已取消', running:'执行中', yielded:'等待后续返回', unknown:'结果未确认', notified:'已入提醒箱', acknowledged:'已确认处理', user:'你的自述', observed:'设备观察', inferred:'推断' };
+export const labels = { reminder:'到点提醒', watch:'信息监控', operation:'后台作业', opportunity:'机会式事项', active:'已启用', draft:'待接管', paused:'已暂停', blocked:'需要处理', done:'已结束', completed:'已完成', skipped:'已跳过', incomplete:'核验未完成', inconclusive:'尚未确认', succeeded:'已核实', failed:'失败', interrupted:'中断', cancelled:'已取消', running:'执行中', yielded:'等待后续返回', unknown:'结果未确认', notified:'已入提醒箱', acknowledged:'已确认处理', user:'你的自述', observed:'设备观察', inferred:'推断' };
 export function fmt(value) { return value && Number.isFinite(Date.parse(value)) ? new Intl.DateTimeFormat('zh-CN', { timeZone:'Asia/Shanghai', month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit', hourCycle:'h23' }).format(new Date(value)) : '—'; }
 export function localDate(value = new Date(), timeZone = 'Asia/Shanghai') { const parts = new Intl.DateTimeFormat('en-CA', { timeZone, year:'numeric', month:'2-digit', day:'2-digit' }).formatToParts(new Date(value)); return ['year','month','day'].map(k => parts.find(p => p.type === k).value).join('-'); }
 export const titleOf = t => t.untrusted_text?.title || t.title || '未命名待办';
@@ -34,10 +34,10 @@ export function Form({ onSave, children, submit = '保存', className = '', foot
   }}><fieldset disabled={busy}>{children}</fieldset>{error && <div className="alert error" role="alert">{error}</div>}
     <div className="form-actions">{footer}<button type="submit" disabled={busy}>{busy && <LoaderCircle size={16} className="spin"/>}{busy ? '正在处理…' : submit}</button></div></form>;
 }
-export function Dialog({ title, children, onClose, wide = false }) {
+export function Dialog({ title, children, onClose, wide = false, className = '' }) {
   const ref = useRef(null);
   useEffect(() => { const dialog = ref.current; const previous = document.activeElement; dialog.showModal(); return () => { dialog.close(); previous?.focus?.(); }; }, []);
-  return <dialog ref={ref} className={wide ? 'wide' : ''} onCancel={e => { e.preventDefault(); onClose(); }} aria-label={title}>
+  return <dialog ref={ref} className={[wide && 'wide', className].filter(Boolean).join(' ')} onCancel={e => { e.preventDefault(); onClose(); }} aria-label={title}>
     <div className="dialog-header"><h2>{title}</h2><button type="button" className="icon-button" onClick={onClose} aria-label="关闭"><X size={20}/></button></div><div className="dialog-body">{children}</div></dialog>;
 }
 export async function openTaskBoard() {

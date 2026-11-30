@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import Procrastination from './Procrastination';
 import { createRoot } from 'react-dom/client';
 import { Bell, ArrowUpRight, Menu, X, CircleAlert, Wind, Search } from 'lucide-react';
@@ -10,7 +10,9 @@ import Chat from './Chat';
 import Tasks, { TaskEditor } from './Tasks';
 import Jobs, { JobEditor, Acknowledge } from './Jobs';
 import { Memory, Timeline, NoteEditor } from './Records';
-import ReminderActions from './ReminderActions';
+import ReminderActions, { directReminderTask } from './ReminderActions';
+import ReminderInbox from './ReminderInbox';
+import { LinkText } from './LocalLinks';
 import Settings from './Settings';
 import Breathing, { breathingPreferences } from './Breathing';
 import AnswerBook from './AnswerBook';
@@ -18,13 +20,25 @@ import DecisionGuide from './DecisionGuide';
 import Toolbox, { ToolDetails } from './Toolbox';
 import { SearchDialog, SourceViewer } from './Search';
 import RunProgress from './RunProgress';
-import { Workbench, api, tool, Button, Dialog, fmt } from './shared';
+import { Workbench, api, tool, Button, Dialog, fmt, titleOf } from './shared';
 import { setupNotifications, notificationLabel, enableNotifications, deliverNotifications } from './notifications';
 
 class ErrorBoundary extends React.Component {
   state={error:null};
   static getDerivedStateFromError(error){return {error};}
   render(){return this.state.error?<div className="startup"><h1>工作台遇到一个界面错误</h1><p>本机数据仍由后台保存。</p><pre>{this.state.error.message}</pre><button onClick={()=>location.reload()}>重新打开</button></div>:this.props.children;}
+}
+function Notice({ value, close }) {
+  const ref = useRef(null);
+  useLayoutEffect(() => {
+    const element = ref.current;
+    if (!element.showPopover) return;
+    element.showPopover();
+    return () => element.hidePopover();
+  }, [value]);
+  return <div ref={ref} popover="manual" className={'toast'+(value.error?' error':'')} role="status">
+    <span>{value.text}</span><button className="icon-button" aria-label="关闭提示" onClick={close}><X size={16}/></button>
+  </div>;
 }
 function App() {
   const [state,setState]=useState(null),[connected,setConnected]=useState(false),[connectionError,setConnectionError]=useState(''),[page,setPage]=useState('overview'),[mobile,setMobile]=useState(false);
@@ -34,12 +48,13 @@ function App() {
   const [searching, setSearching] = useState(false);
   const [selectedJob,setSelectedJob]=useState(null);
   const [guideEntry,setGuideEntry]=useState(null);
-  const [editingJob,editJob]=useState(null),[ackJob,acknowledgeJob]=useState(null),[editingTask,setEditingTask]=useState(null);
-  const [editingNote,setEditingNote]=useState(null),[selectedTool,setSelectedTool]=useState(null),[sourceView,setSourceView]=useState(null),[selectedRun,setSelectedRun]=useState(null);
+  const [editingJob,editJob]=useState(null),[ackJob,acknowledgeJob]=useState(null);
+  const [editingNote,setEditingNote]=useState(null),[sourceView,setSourceView]=useState(null),[selectedRun,setSelectedRun]=useState(null);
   const [searchState,setSearchState]=useState(null);
   const [messageFocus,setMessageFocus]=useState(null);
-  const [graphEntry,setGraphEntry]=useState(null), [graphTool,setGraphTool]=useState(null);
-  const [inboxRequest,setInboxRequest]=useState(0);
+  const [graphEntry,setGraphEntry]=useState(null), [records,setRecords]=useState([]);
+  const [inbox,setInbox]=useState(false);
+  const recordRequest=useRef(0), notificationRequest=useRef(0);
   const closeMobile=useCallback(()=>setMobile(false),[]);
   useEffect(()=>{
     const shortcut=e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();closeMobile();setSearching(true);}};
@@ -63,15 +78,20 @@ function App() {
       if(sequence===taskSequence.current){setTasks(all);setTaskError(cursor?'当前显示前 2000 条，更多事项请到完整看板查看。':'');}
     }catch(error){if(sequence===taskSequence.current)setTaskError(error.message);}finally{if(sequence===taskSequence.current)setTaskLoading(false);}
   },[includeCompleted]);
+  const leaveRecords=useCallback(()=>{
+    recordRequest.current++; notificationRequest.current++;
+    setRecords([]);setInbox(false);setHistoryMessage(null);
+  },[]);
   const go=useCallback((name, focusRef='')=>{
     if(!pageNames.has(name))return;
+    leaveRecords();
     const hash=name==='graph' && focusRef ? '#graph='+encodeURIComponent(focusRef) : '#'+name;
     if(location.hash!==hash)history.pushState(null,'',hash);
     if(name==='graph' && focusRef)setGraphEntry({ref:focusRef});
     setPage(name);setMobile(false);
-  },[]);
+  },[leaveRecords]);
   const openGraph=useCallback(ref=>go('graph',ref),[go]);
-  const openInbox=useCallback(()=>{go('chat');setInboxRequest(n=>n+1);},[go]);
+  const openInbox=useCallback(()=>{setMobile(false);setInbox(true);},[]);
   const openSearch=()=>{closeMobile();setSearching(true);};
   const openGuide=useCallback(task=>{
     setGuideEntry({ key:crypto.randomUUID(), task });
@@ -79,29 +99,72 @@ function App() {
   },[go]);
   const ask=useCallback(text=>{setDraft(text);go('chat');},[go]);
   const openJob=useCallback(id=>{setSelectedJob(id);go('jobs');},[go]);
-  const openTask=useCallback(async id=>{const {task}=await tool('opentodo_get_task',{id,timezone:'Asia/Shanghai'});setEditingTask(task);},[]);
+  const openRecord=useCallback(async (source,id,{reminder,fromRef}={})=>{
+    const request=++recordRequest.current;
+    const item=source==='task' ? (await tool('opentodo_get_task',{id,timezone:'Asia/Shanghai'})).task
+      : await tool('cb_toolbox',{action:'get',id});
+    if(request!==recordRequest.current)return false;
+    const ref=source+':'+encodeURIComponent(id);
+    setRecords(path=>{
+      const existing=fromRef ? path.findLastIndex(record=>record.ref===ref) : -1;
+      if(existing>=0)return [...path.slice(0,existing),{...path[existing],item}];
+      return [...path,{source,ref,item,reminder,fromRef,key:request}];
+    });
+    return true;
+  },[]);
+  const openTask=useCallback((id,options)=>openRecord('task',id,options),[openRecord]);
+  const openTool=useCallback((id,options)=>openRecord('tool',id,options),[openRecord]);
+  const closeRecord=key=>{
+    recordRequest.current++;
+    setRecords(path=>{const index=path.findIndex(record=>record.key===key);return index<0?path:path.slice(0,index);});
+  };
+  const updateRecord=(key,item)=>setRecords(path=>path.map(record=>record.key===key?{...record,item}:record));
   const openNote=useCallback(async name=>{setEditingNote(await tool('cb_memory',{action:'read',name}));},[]);
   const clearDraft=useCallback(()=>setDraft(''),[]);
+  const markRead=useCallback(async message=>{
+    if(message.unread){await api('read',{id:message.id});await refresh();}
+  },[refresh]);
+  const readReminder=useCallback(async message=>{
+    setHistoryMessage(message);await markRead(message);
+    setHistoryMessage(current=>current?.id===message.id ? {...current,unread:false}:current);
+  },[markRead]);
+  const getMessage=useCallback(id=>snapshot.current?.messages.find(m=>m.id===id)||api('message?id='+encodeURIComponent(id)),[]);
   const openMessage=useCallback(async (id, fromHash=false)=>{
     if(fromHash)setPage('chat');else go('chat');
-    const message=snapshot.current?.messages.find(m=>m.id===id)||await api(`message?id=${encodeURIComponent(id)}`);
+    const message=await getMessage(id);
     if(!message){toast('未找到这条消息',true);return;}await api('read',{id});await refresh();
     if(snapshot.current?.messages.some(m=>m.id===id))setMessageFocus({id,at:Date.now()});
     else setHistoryMessage({...message,unread:false});
-  },[go,refresh,toast]);
+  },[getMessage,go,refresh,toast]);
+  const openNotification=useCallback(async id=>{
+    const request=++notificationRequest.current;
+    recordRequest.current++;
+    const message=await getMessage(id);
+    if(request!==notificationRequest.current)return;
+    if(!message){toast('这条提醒已不在本机记录中',true);return;}
+    if(!['reminder','proactive'].includes(message.kind))return openMessage(id,true);
+    const target=directReminderTask(message,snapshot.current);
+    const otherDialog=!!document.querySelector('dialog[open]:not(.reminder-inbox)');
+    if(!otherDialog)setInbox(true);
+    if(target && !otherDialog){
+      try {
+        if(!await openTask(target,{reminder:message}))return;
+      } catch(error) {
+        if(request===notificationRequest.current)await readReminder({...message,openError:error.message});
+        return;
+      }
+      await markRead(message);
+    } else await readReminder(message);
+  },[getMessage,openMessage,openTask,markRead,readReminder,toast]);
   const openSource=useCallback(async doc=>{
     if(doc.source==='task') return openTask(doc.id);
     if(doc.source==='job') return openJob(doc.id);
     if(doc.source==='chat') return openMessage(doc.id);
     if(doc.source==='note') return openNote(doc.id);
-    if(doc.source==='tool'){
-      if(page==='graph')setGraphTool(await tool('cb_toolbox',{action:'get',id:doc.id}));
-      else {setSelectedTool(doc.id);go('tools');}
-      return;
-    }
+    if(doc.source==='tool')return openTool(doc.id);
     if(doc.source==='run'){setSelectedRun(await api(`run?id=${encodeURIComponent(doc.id)}`));return;}
     go(doc.page);setSourceView(doc.ref);
-  },[openTask,openJob,openNote,openMessage,go,page]);
+  },[openTask,openTool,openJob,openNote,openMessage,go]);
   const enablePush=useCallback(async(ask=false)=>{const label=await enableNotifications(snapshot.current?.pushPublicKey,ask);setNotificationStatus(label);if(snapshot.current)deliverNotifications(snapshot.current);},[]);
   useEffect(()=>{
     void refresh();const events=new EventSource('/api/events');events.onmessage=()=>void refresh();events.onerror=()=>setConnected(false);
@@ -143,21 +206,27 @@ function App() {
   }
   useEffect(()=>{
     if(!hasState)return;
-    const hash=()=>{const params=new URLSearchParams(location.hash.slice(1)),id=params.get('message'),note=params.get('note');
+    const hash=()=>{const params=new URLSearchParams(location.hash.slice(1)),id=params.get('reminder') || params.get('message'),note=params.get('note');
       setMobile(false);
       if(note){setPage('memory');void openNote(note).catch(e=>toast(e.message,true));}
-      else if(id)void openMessage(id,true).catch(e=>toast(e.message,true));
+      else if(id)void openNotification(id).catch(e=>toast(e.message,true));
       else if(params.has('graph')){setGraphEntry({ref:params.get('graph')});setPage('graph');}
       else{const name=location.hash.slice(1)||'overview';if(pageNames.has(name))setPage(name);}};
-    hash();window.addEventListener('hashchange',hash);return()=>window.removeEventListener('hashchange',hash);
-  },[hasState,openMessage,openNote,toast]);
+    const notificationClick=event=>{
+      if(event.data?.type!=='open-reminder' || !event.data.id)return;
+      event.ports[0]?.postMessage('received');
+      void openNotification(event.data.id).catch(e=>toast(e.message,true));
+    };
+    hash();window.addEventListener('hashchange',hash);navigator.serviceWorker?.addEventListener('message',notificationClick);
+    return()=>{window.removeEventListener('hashchange',hash);navigator.serviceWorker?.removeEventListener('message',notificationClick);};
+  },[hasState,openNotification,openNote,toast]);
   if(!state)return <div className="startup"><img src="/icon.svg" alt=""/><h1>CyberBoss</h1><p>{connectionError||'正在连接你的本地工作台…'}</p>{connectionError&&<button onClick={()=>void refresh()}>重新连接</button>}</div>;
   const visibleTasks = tasks.filter(workbenchTaskFilter(state.jobs));
   const noteRevision = state.noteRevision;
-  const value={state,connected,refresh,tasks:visibleTasks,hiddenTaskCount:tasks.length-visibleTasks.length,taskLoading,taskError,includeCompleted,setIncludeCompleted,refreshTasks,go,ask,draft,clearDraft,toast,openMessage,openInbox,enablePush,notificationStatus,selectedJob,setSelectedJob,openJob,editJob,acknowledgeJob,openTask,openGuide,openNote,openSource,openGraph,selectedTool,setSelectedTool,messageFocus,noteRevision};
-  const unread=state.messages.filter(m=>m.unread).length;
+  const value={state,connected,refresh,tasks:visibleTasks,hiddenTaskCount:tasks.length-visibleTasks.length,taskLoading,taskError,includeCompleted,setIncludeCompleted,refreshTasks,go,ask,draft,clearDraft,toast,openMessage,readReminder,openInbox,enablePush,notificationStatus,selectedJob,setSelectedJob,openJob,editJob,acknowledgeJob,openTask,openTool,openGuide,openNote,openSource,openGraph,messageFocus,noteRevision};
+  const unread=state.inbox.unread;
   return <Workbench.Provider value={value}><div className="app-shell">
-    <WorkspaceNav page={page} go={go} mobile={mobile} closeMobile={closeMobile} search={openSearch} unread={unread} connected={connected}/>
+    <WorkspaceNav page={page} go={go} mobile={mobile} closeMobile={closeMobile} search={openSearch} connected={connected}/>
     <main className={page==='chat'?'main chat-main':'main'}><header className="page-header">
       <div className="header-heading"><button className="icon-button mobile-menu" onClick={()=>setMobile(true)} aria-label="打开导航"><Menu size={21}/></button>
         <h1>{pageNames.get(page)}</h1>{page==='overview'&&<span className="header-date">{new Intl.DateTimeFormat('zh-CN',{month:'long',day:'numeric',weekday:'long',timeZone:'Asia/Shanghai'}).format(new Date())}</span>}
@@ -173,24 +242,36 @@ function App() {
         <Button onClick={showBreathingReminders}><Bell size={16}/>练习期间有 {state.breathing.reminderCount} 条提醒<ArrowUpRight size={15}/></Button>
       </div>}
       {state.agent.approvals.length>0&&page!=='chat'&&<div className="global-alert" role="status"><CircleAlert size={18}/><span>有 {state.agent.approvals.length} 项请求等待你处理</span><Button onClick={()=>go('chat')}>查看并处理</Button></div>}
-      <Chat active={page==='chat'} inboxRequest={inboxRequest}/>
+      <Chat active={page==='chat'}/>
       <div className={`page-content page-${page}`} hidden={page==='chat'}><Procrastination key={guideEntry?.key||'general'} entry={guideEntry} active={page==='start-guide'} startBreathing={startBreathing}/><DecisionGuide active={page==='decisions'}/>{page==='overview'&&<Overview/>}{page==='tasks'&&<Tasks/>}{page==='tools'&&<Toolbox/>}{page==='memory'&&<Memory/>}
-        <RelationshipGraph active={page==='graph'} entry={graphEntry} obscured={!!(editingTask || editingNote || graphTool || searching || breathing || mobile)}/>
+        <RelationshipGraph active={page==='graph'} entry={graphEntry} obscured={!!(records.length || inbox || historyMessage || editingNote || searching || breathing || mobile)}/>
         {page==='jobs'&&<Jobs/>}{page==='timeline'&&<Timeline/>}{page==='answer-book'&&<AnswerBook/>}{page==='settings'&&<Settings/>}</div>
-    </main></div>{notice&&<div className={`toast ${notice.error?'error':''}`} role="status"><span>{notice.text}</span><button className="icon-button" aria-label="关闭提示" onClick={()=>setNotice(null)}><X size={16}/></button></div>}
-    {historyMessage&&<Dialog title="历史消息" onClose={()=>setHistoryMessage(null)} wide><small>{fmt(historyMessage.createdAt)}</small><p className="preserve-lines">{historyMessage.text}</p><div className="attachments">{historyMessage.images?.some(i=>i.expiredAt)&&<small>临时图片已按保留策略清理</small>}{(historyMessage.images||[]).filter(i=>!i.expiredAt).map(image=><a key={image.id} href={`/api/chat-image?id=${encodeURIComponent(image.id)}`} target="_blank" rel="noreferrer"><img src={`/api/chat-image?id=${encodeURIComponent(image.id)}`} alt={image.name}/></a>)}</div><ReminderActions message={state.messages.find(m=>m.id===historyMessage.id)||historyMessage} onNavigate={()=>setHistoryMessage(null)}/></Dialog>}
-    {editingJob&&<JobEditor job={editingJob} close={()=>editJob(null)}/>}
+    </main></div>{notice&&<Notice value={notice} close={()=>setNotice(null)}/>}
+    {inbox&&<ReminderInbox close={()=>{recordRequest.current++;setInbox(false);}} openText={readReminder}/>}
+    {historyMessage&&<Dialog key={historyMessage.id} title={['proactive','reminder'].includes(historyMessage.kind)?'提醒原文':'历史消息'} onClose={()=>setHistoryMessage(null)} wide><small>{fmt(historyMessage.createdAt)}</small>{historyMessage.openError&&<p className="alert error">关联待办暂时无法打开。{historyMessage.openError}</p>}<p className="preserve-lines"><LinkText text={historyMessage.text}/></p><div className="attachments">{historyMessage.images?.some(i=>i.expiredAt)&&<small>临时图片已按保留策略清理</small>}{(historyMessage.images||[]).filter(i=>!i.expiredAt).map(image=><a key={image.id} href={`/api/chat-image?id=${encodeURIComponent(image.id)}`} target="_blank" rel="noreferrer"><img src={`/api/chat-image?id=${encodeURIComponent(image.id)}`} alt={image.name}/></a>)}</div><ReminderActions message={state.messages.find(m=>m.id===historyMessage.id)||historyMessage} onNavigate={()=>setHistoryMessage(null)}/></Dialog>}
+    {editingJob&&<JobEditor job={editingJob} close={()=>editJob(null)} taskTitle={records.at(-1)?.source==='task' && editingJob.taskId===records.at(-1).item.id
+      ? titleOf(records.at(-1).item) : null}/>}
     {ackJob&&<Acknowledge job={state.jobs.find(j=>j.id===ackJob.id)||ackJob} close={()=>acknowledgeJob(null)}/>}
-    {editingTask&&<TaskEditor task={editingTask} close={()=>setEditingTask(null)}/>}
-    {graphTool&&<ToolDetails item={graphTool} close={()=>setGraphTool(null)}/>}
+    {records.map((record,index)=>{
+      const parent=records[index-1];
+      const linkedParent=parent && record.fromRef===parent.ref ? parent : null;
+      const close=()=>closeRecord(record.key);
+      return record.source==='task'
+        ? <TaskEditor key={record.key} task={record.item} onSaved={item=>updateRecord(record.key,item)} close={close} onLeave={leaveRecords} reminder={record.reminder}
+            reminderReturnLabel={historyMessage ? '返回提醒原文' : inbox ? '返回提醒箱' : '返回'+(pageNames.get(page)||'工作台')}
+            originTool={linkedParent?.source==='tool' ? linkedParent.item : null}/>
+        : <ToolDetails key={record.key} item={record.item} onSaved={item=>updateRecord(record.key,item)} close={close} onLeave={leaveRecords} onReturnToTask={close}
+            originTask={linkedParent?.source==='task' ? {id:linkedParent.item.id,title:titleOf(linkedParent.item)} : null}/>;
+    })}
     {editingNote&&<NoteEditor key={editingNote.name} note={editingNote} close={()=>setEditingNote(null)} onSaved={refresh}/>}
     {sourceView&&<SourceViewer sourceRef={sourceView} close={()=>setSourceView(null)} standalone/>}
     {selectedRun&&<Dialog title="执行记录" onClose={()=>setSelectedRun(null)} wide><RunProgress run={selectedRun} expanded/></Dialog>}
     {searching && <SearchDialog close={() => setSearching(false)} savedState={searchState} onRemember={setSearchState}/>}
     {breathingReminders && <Dialog title="练习期间的提醒" onClose={() => setBreathingReminders(null)} wide>
       {breathingReminders.messages.map(message => <Button key={message.id} className="overview-notice" onClick={async () => {
-        setBreathingReminders(null);
-        await openMessage(message.id);
+        const original=await getMessage(message.id);
+        if(!original)throw new Error('这条提醒已不在本机记录中');
+        await readReminder(original);
       }}><Bell size={16}/><span>{message.text}</span><small>{fmt(message.createdAt)}</small></Button>)}
       <div className="actions"><Button onClick={dismissBreathingReminders}>收起汇总</Button></div>
     </Dialog>}

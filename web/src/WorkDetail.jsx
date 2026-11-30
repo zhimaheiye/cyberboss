@@ -9,7 +9,7 @@ export function Decision({ value }) {
   return <div className="hint"><strong>{names[value.outcome] || value.outcome}</strong><p>{value.reason}</p>{value.suppression && <p>{value.suppression}</p>}</div>;
 }
 export default function WorkDetail({ jobId, close }) {
-  const { state, refresh } = useWorkbench(), job = state.jobs.find(j => j.id === jobId);
+  const { state, refresh, openTask } = useWorkbench(), job = state.jobs.find(j => j.id === jobId);
   const [data, setData] = useState(null), [error, setError] = useState(''), [editing, setEditing] = useState(false), [kind, setKind] = useState('reference');
   const inputKey = useRef(crypto.randomUUID());
   const [inputText,setInputText] = useState('');
@@ -19,6 +19,7 @@ export default function WorkDetail({ jobId, close }) {
   useEffect(() => { let disposed = false; api(`work?jobId=${encodeURIComponent(jobId)}`).then(r => { if (!disposed) { setData(r); setError(''); } }).catch(e => { if (!disposed) setError(e.message); }); return () => { disposed = true; }; }, [jobId, revision?.version, revision?.lastRunAt, revision?.pendingEvents, JSON.stringify(revision?.subscriptionErrors)]);
   const progress = data?.progress, latest = state.runs.findLast(r => r.jobId === jobId);
   return <Dialog title={job?.title || '托管事项'} onClose={close} wide>
+    {job?.taskId && <Button onClick={() => openTask(job.taskId)}>打开关联待办</Button>}
     {job && <JobActions job={job} onNavigate={close}/>}
     {error && <div className="alert error">{error}<Button onClick={load}>重新读取</Button></div>}
     {!data ? <p>正在读取进展…</p> : <div className="work-detail">

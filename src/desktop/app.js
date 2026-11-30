@@ -14,6 +14,7 @@ const { Foreground } = require('./foreground');
 const { PromptPreferences } = require('./prompt-preferences');
 const { saveChatImages, removeChatImages, resolveChatAttachments } = require("./chat-images");
 const { Notifications } = require("./notifications");
+const { inboxSummary } = require("./inbox");
 const { Breathing } = require("./breathing");
 const { AnswerBook } = require("./answer-book");
 const { DecisionGuide } = require('./decision-guide');
@@ -56,6 +57,7 @@ class DesktopApp {
     this.tools = new DesktopTools({ store: this.store, jobs: this.jobs, todo: this.todo, taskHistory: this.taskHistory, maintenance: this.maintenance,
       browser: this.browser, skills: this.skills, toolbox: this.toolbox, retrieval: this.retrieval, retention: this.retention, work: this.work, magpie: this.magpie });
     this.notifications = new Notifications(this.store, changed, this.breathing);
+    this.checkingReminderJobs = new Set();
     this.agent = new AgentPool({ config, store: this.store, toolNames: [], changed, app: this });
     this.lanes = new Set(); this.stopped = false; this.taskRevision = 0;
   }
@@ -76,7 +78,7 @@ class DesktopApp {
     const pendingChats = this.queue.peekForAccount("desktop")
       .filter(entry => JSON.parse(entry.text).background === false).map(entry => entry.id);
     return { settings: d.settings, magpie: this.magpie.view(), jobs: d.jobs, work: this.work.overview(), runs: d.runs.slice(-200).map(runSummary), messages: d.messages.slice(-300),
-      pendingChats, foreground:this.foreground.view(), maintenance: this.maintenance.view(), breathing: this.breathing.view(),
+      pendingChats, inbox: inboxSummary(d.messages), foreground:this.foreground.view(), maintenance: this.maintenance.view(), breathing: this.breathing.view(),
       learnedSkills: this.skills.invoke({ action: "list" }),
       ...observationViews(d.observations), agent: this.agent.view(), taskService: { url: this.todo.url, error: this.todo.error },
       memoryDir: path.join(this.store.dir, "memory"), stateDir: this.store.dir, error: this.error || "",
@@ -143,6 +145,39 @@ class DesktopApp {
     this.changed();
     return { stopped: true };
   }
+  deliverScheduledReminder(job, triggerId, note = '已进入提醒收件箱') {
+    if (this.store.data.messages.some(message => message.triggerId === triggerId)) return;
+    this.notifications.add(job.notificationText || job.title, 'reminder', { jobId: job.id, triggerId });
+    this.store.add('runs', { jobId: job.id, status: 'notified', note });
+  }
+  async checkDueTaskReminder(job, triggerId) {
+    if (this.checkingReminderJobs.has(job.id)) return;
+    this.checkingReminderJobs.add(job.id);
+    const { version, taskId, nextRunAt } = job;
+    let skip = false;
+    try {
+      let note;
+      try {
+        const { task } = await this.todo.call('get_task', { id: taskId, timezone: 'Asia/Shanghai' });
+        skip = task?.id === taskId && task.completed === true && !task.recurrence && !task.series_id && !task.occurrence_date && !task.habit;
+      } catch {
+        note = '待办状态暂时无法读取，已按计划提醒';
+      }
+      // A user can edit, rebind, pause or postpone the reminder during the OpenTodo read.
+      if (this.stopped || !this.jobs.list().includes(job) || job.version !== version || job.taskId !== taskId ||
+          job.nextRunAt !== nextRunAt || job.status !== 'active' || !withinWindow(job) ||
+          Date.parse(job.suppressUntil) > Date.now() || Date.parse(nextRunAt) > Date.now()) return;
+      if (!skip) this.deliverScheduledReminder(job, triggerId, note);
+      job.nextRunAt = null;
+      job.version++;
+      // Persist the skipped occurrence and its consumed schedule together.
+      if (skip) this.store.add('runs', { jobId: job.id, taskId, triggerId, status: 'skipped', action: 'silent',
+        note: '关联待办已完成，本次到点提醒已跳过。' });
+      else this.store.save();
+      this.changed();
+    } finally { this.checkingReminderJobs.delete(job.id); }
+    if (!skip) await this.notifications.flush();
+  }
   async tick() {
     if (this.stopped) return;
     // Register legacy IDs before normal run retention can discard their references.
@@ -158,10 +193,12 @@ class DesktopApp {
       if (!regularDue && !retryDue) continue;
       const id = retryDue ? `${job.id}@retry:${job.verificationRetry.sourceRunId}` : `${job.id}@${job.nextRunAt}`;
       if (job.kind === "reminder") {
-        if (!this.store.data.messages.some(m => m.triggerId === id)) {
-          this.notifications.add(job.notificationText || job.title, "reminder", { jobId: job.id, triggerId: id });
-          this.store.add("runs", { jobId: job.id, status: "notified", note: "已进入提醒收件箱；不代表用户已完成" });
+        if (job.onlyIfTaskOpen === true && job.schedule.type === 'once' && job.taskId &&
+            !this.store.data.messages.some(message => message.triggerId === id)) {
+          void this.checkDueTaskReminder(job, id).catch(error => { this.error = error.message; this.changed(); });
+          continue;
         }
+        this.deliverScheduledReminder(job, id);
       } else {
         const queued = this.enqueue(`${job.instructions}\n\n任务状态（数据）：${JSON.stringify(job)}\n${retryDue ? '上轮核验未完成：请从失败原因继续，换用其他查询方式；完成查询后才可静默。' : ''}`, { jobId: job.id, id });
         if (!queued) continue;
@@ -263,8 +300,10 @@ class DesktopApp {
           const needsHandoff = job?.status === 'blocked' && job.blocker?.sourceRunId === run.id;
           if (action.action === "send_message" && (allowed || needsHandoff) && (!job || (job.status === "active" || needsHandoff) && withinWindow(job) && !(Date.parse(job.suppressUntil) > Date.now()))) {
             const materialImages = Array.isArray(action.imageNotes) ? require('./image-materials').imagesForNotes(this.store,action.imageNotes.slice(0,8)) : [];
+            const taskReferences = !input.jobId && Array.isArray(action.taskIds)
+              ? await this.notifications.taskReferences(this.todo, action.taskIds) : {};
             this.notifications.add(action.message, "proactive", { jobId: input.jobId, runId: run.id,
-              ...(materialImages.length ? {materialImages} : {}), ...(needsHandoff ? { jobException: true } : {}) });
+              ...taskReferences, ...(materialImages.length ? {materialImages} : {}), ...(needsHandoff ? { jobException: true } : {}) });
             run.notificationDecision.outcome = 'notified';
             if (job) job.lastNotifiedAt = new Date().toISOString();
             this.store.data.lastProactiveAt = new Date().toISOString();

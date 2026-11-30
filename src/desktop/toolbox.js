@@ -78,16 +78,21 @@ class Toolbox {
         try {
           const doc = await this.resolve(ref, collections);
           const state = doc.completed ? 'completed' : doc.archived ? 'archived' : 'available';
-          endpoints.set(ref, { state, hash: doc.hash });
+          endpoints.set(ref, { state, hash: doc.hash, title: doc.title });
         } catch (error) {
           endpoints.set(ref, error.code === 'SOURCE_MISSING'
             ? { state: 'missing' }
             : { state: 'unavailable', error: error.message || '原记录暂时无法读取' });
         }
       }
+      const byRef = new Map(data.tools.map(item => [`tool:${encodeURIComponent(item.id)}`, item]));
       return { links: links.map(link => {
         const from = endpoints.get(link.fromRef), to = endpoints.get(link.toRef);
-        return { ...link, fromState: from.state, toState: to.state,
+        const otherRef = args.ref === link.fromRef ? link.toRef : link.fromRef;
+        const otherTool = byRef.get(otherRef);
+        return { ...link, fromState: from.state, toState: to.state, relatedTitle: endpoints.get(otherRef).title,
+          ...(otherTool ? { relatedTool: { id: otherTool.id, title: otherTool.title, locator: otherTool.locator,
+            archived: otherTool.archived, availability: otherTool.availability } } : {}),
           ...(from.error ? { fromError: from.error } : {}), ...(to.error ? { toError: to.error } : {}),
           stale: !!(from.hash && to.hash && (from.hash !== link.fromHash || to.hash !== link.toHash)),
           sourceMissing: from.state === 'missing' || to.state === 'missing' };
