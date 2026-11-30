@@ -73,12 +73,25 @@ class Toolbox {
     }
     if (args.action === 'related') {
       const links = data.links.filter(l => l.fromRef === args.ref || l.toRef === args.ref);
-      const docs = new Map();
+      const endpoints = new Map(), collections = new Map();
       for (const ref of new Set(links.flatMap(l => [l.fromRef, l.toRef]))) {
-        try { docs.set(ref, await this.resolve(ref)); } catch { docs.set(ref, null); }
+        try {
+          const doc = await this.resolve(ref, collections);
+          const state = doc.completed ? 'completed' : doc.archived ? 'archived' : 'available';
+          endpoints.set(ref, { state, hash: doc.hash });
+        } catch (error) {
+          endpoints.set(ref, error.code === 'SOURCE_MISSING'
+            ? { state: 'missing' }
+            : { state: 'unavailable', error: error.message || '原记录暂时无法读取' });
+        }
       }
-      return { links: links.map(l => ({ ...l, stale: docs.get(l.fromRef)?.hash !== l.fromHash || docs.get(l.toRef)?.hash !== l.toHash,
-        sourceMissing: !docs.get(l.fromRef) || !docs.get(l.toRef) })) };
+      return { links: links.map(link => {
+        const from = endpoints.get(link.fromRef), to = endpoints.get(link.toRef);
+        return { ...link, fromState: from.state, toState: to.state,
+          ...(from.error ? { fromError: from.error } : {}), ...(to.error ? { toError: to.error } : {}),
+          stale: !!(from.hash && to.hash && (from.hash !== link.fromHash || to.hash !== link.toHash)),
+          sourceMissing: from.state === 'missing' || to.state === 'missing' };
+      }) };
     }
     if (args.action === 'link') {
       if (args.fromRef === args.toRef) throw new Error('请选择两个不同来源');

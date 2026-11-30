@@ -14,15 +14,17 @@
 
 ## 关系图谱
 
-在侧栏「资料 → 关系图谱」打开全图。默认画出有已保存关联的待办和工具。待办是绿色圆点，工具是蓝色方点，勾选「包含笔记」后会显示笔记及相应连线。勾选「显示未关联条目」可展开独立记录；也可以按名称直接查找一个尚未连线的节点。
+在侧栏「资料 → 关系图谱」打开全图。默认展示当前有连线的未完成待办（绿色圆点）与在用工具（蓝色方点）。筛选栏可以加入笔记、已完成与归档的原记录、独立节点，也可单独隐藏 AI 建议。目录可按名称找到当前范围内还没有连线的记录。
 
-滚轮或双指缩放，拖动画布平移，拖动节点调整它在本次浏览中的位置。画布下方有缩放和适应视野按钮。键盘焦点在画布内时可用方向键、加减号和 Home。点选节点会高亮相邻记录，右侧列出关联理由，可打开原记录。选择「局部图」聚焦一项记录和它直接相连的对象，返回全图可继续浏览。待办、工具或笔记详情中的「在图谱中查看」可直接定位该记录。
+拖动节点时相连的节点会跟随，松手后逐渐稳定。悬停可看完整标题和直接邻居，单击查看关联理由，双击打开原记录。拖动画布平移，滚轮或双指缩放。画布下方可缩放、适应视野、暂停自动布局。键盘焦点在画布内时，方向键平移，加减号缩放，Home 适应视野。切到后台时停止布局计算；开启系统的减少动态效果后直接展示布局结果。
 
-实线表示已确认，虚线表示 AI 建议。忽略的关联隐藏。图谱使用工具箱中保存的关系；关键词相似、向量命中和笔记正文里的普通链接不会单独产生连线。在待办或工具详情的「相关工具与资料」中可以添加和核对关联。已完成待办、归档工具会标注状态。常规后台作业卡沿用待办页可见性规则。
+选中节点后点击「以此为中心」进入局部图。「一层关联」显示直接相连的对象，「两层关联」再显示这些对象连接的记录。点右侧邻居可沿线继续，点「上一张局部图」回溯，点「全图」回到先前的全图视野。待办、工具或笔记详情中的「在图谱中查看」可直接打开该记录的局部图，包括仍可读取的历史记录。
 
-本机 `GET /api/graph` 按页读取待办标题和完成状态，读取工具、笔记文件名及关联记录。打开图谱无需配置向量模型。某个来源读取失败时会标明缺口，可以重新读取。本机代码位于 `src/desktop/relationship-graph.js` 与 `web/src/RelationshipGraph.jsx`。
+连线来自工具箱中已保存的关联。实线表示已确认，虚线表示 AI 建议。点「管理关联」可以添加、核对或忽略关联，展开「历史关联」可查阅已完成、归档或已离开来源的对象及原有依据。图谱只画两端都在当前范围内的线。常规后台作业卡沿用待办页的可见性规则。
 
-交互参考了 Obsidian 的全图与局部图，以及 Logseq 的图谱范围控制。绘图与手势由随工作台打包的 Cytoscape.js 提供。[Obsidian 图谱](https://obsidian.md/help/plugins/graph) · [Logseq 图谱实现](https://github.com/logseq/logseq/blob/master/src/main/frontend/components/graph.cljs) · [Cytoscape.js](https://js.cytoscape.org/)
+本机 `GET /api/graph` 读取待办、工具、笔记和关联。某个来源读取失败时，页面显示该来源及重试入口，其他已读取的记录仍可浏览。图谱可独立于向量检索使用。实现位于 `src/desktop/relationship-graph.js`、`web/src/RelationshipGraph.jsx` 和 `web/src/GraphCanvas.jsx`。
+
+画布使用 Cytoscape.js 处理绘图与手势，D3 Force 计算节点移动。邻居高亮、局部深度及历史范围分别参考 Force Graph、Logseq 和 Super Productivity。[Cytoscape.js](https://js.cytoscape.org/) · [D3 力模拟](https://d3js.org/d3-force/simulation) · [Force Graph 邻居高亮](https://github.com/vasturiano/force-graph/blob/master/example/highlight/index.html) · [Logseq 图谱](https://github.com/logseq/logseq/blob/master/src/main/frontend/components/graph.cljs) · [Super Productivity 任务归档](https://super-productivity.com/docs/explanation/task-archiving/)
 
 ## 打开外部笔记
 

@@ -24,8 +24,10 @@
   padding: 13px 18px;
   border-bottom: 1px solid var(--line);
 }
-.rg-scope { color: var(--accent); }
-.rg-scope strong { color: var(--text); }
+.rg-scope { color: var(--accent); min-width: 0; max-width: 100%; }
+.rg-scope strong { color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rg-scope > svg,.rg-scope > button { flex: none; }
+.rg-scope select { width: auto; flex: none; padding: 4px 6px; font-size: 12px; }
 .rg-options { gap: 14px; flex-wrap: wrap; }
 .rg-options label { display: inline-flex; gap: 6px; align-items: center; font-size: 13px; cursor: pointer; }
 .rg-options input[type=checkbox] { width: 15px; height: 15px; margin: 0; }
@@ -50,6 +52,7 @@
 .rg-canvas { position: absolute; inset: 0; cursor: grab; touch-action: none; }
 .rg-canvas:active { cursor: grabbing; }
 .rg-canvas:focus-visible { outline-offset: -4px; }
+.rg-hover-label { position:absolute; top:12px; left:12px; max-width:calc(100% - 24px); padding:5px 10px; pointer-events:none; background:var(--surface); color:var(--text); border:1px solid var(--line); border-radius:6px; font-size:13px; overflow-wrap:anywhere; }
 .rg-empty {
   pointer-events: none;
   position: absolute;
@@ -79,7 +82,8 @@
 }
 .rg-camera button { width: 32px; height: 32px; padding: 0; border: 0; border-radius: 5px; color: var(--text); background: transparent; }
 .rg-camera button:hover { background: var(--soft); }
-.rg-camera button:last-child { margin-left: 3px; border-left: 1px solid var(--line); border-radius: 0 5px 5px 0; }
+.rg-camera .rg-motion { margin-left:3px; border-left:1px solid var(--line); border-radius:0 5px 5px 0; }
+.rg-camera .rg-motion[aria-pressed=true] { background:var(--soft); color:var(--accent); }
 .rg-camera output { width: 41px; text-align: center; color: var(--text); font-size: 12px; font-variant-numeric: tabular-nums; }
 .rg-caption {
   min-height: 40px;

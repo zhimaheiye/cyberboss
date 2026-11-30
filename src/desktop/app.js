@@ -52,7 +52,7 @@ class DesktopApp {
     this.threadMaintenance = new ThreadMaintenance(this);
     this.magpie = new Magpie(this.store, changed);
     this.moraine = new Moraine(changed);
-    this.toolbox.resolve = ref => this.retrieval.sources.read(ref);
+    this.toolbox.resolve = (ref, collections) => this.retrieval.sources.read(ref, collections);
     this.tools = new DesktopTools({ store: this.store, jobs: this.jobs, todo: this.todo, taskHistory: this.taskHistory, maintenance: this.maintenance,
       browser: this.browser, skills: this.skills, toolbox: this.toolbox, retrieval: this.retrieval, retention: this.retention, work: this.work, magpie: this.magpie });
     this.notifications = new Notifications(this.store, changed, this.breathing);

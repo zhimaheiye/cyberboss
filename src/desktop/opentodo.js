@@ -104,7 +104,13 @@ class OpenTodo {
   async tools() { return (await this.rpc("tools/list")).tools; }
   async call(name, args) {
     const result = await this.rpc("tools/call", { name, arguments: args });
-    if (result.isError) throw new Error(result.content?.map(c => c.text || "").join("\n") || "任务操作失败");
+    if (result.isError) {
+      const message = result.content?.map(c => c.text || "").join("\n") || "任务操作失败";
+      const error = new Error(message);
+      // OpenTodo 1.4.2 returns this exact read-tool result for an unknown, deleted or invisible task.
+      if (name === 'get_task' && message === 'task not found') error.code = 'SOURCE_MISSING';
+      throw error;
+    }
     if (result.structuredContent) return result.structuredContent;
     const text = result.content?.find(c => c.type === "text")?.text || "{}";
     try { return JSON.parse(text); } catch { return { text }; }

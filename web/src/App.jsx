@@ -38,7 +38,7 @@ function App() {
   const [editingNote,setEditingNote]=useState(null),[selectedTool,setSelectedTool]=useState(null),[sourceView,setSourceView]=useState(null),[selectedRun,setSelectedRun]=useState(null);
   const [searchState,setSearchState]=useState(null);
   const [messageFocus,setMessageFocus]=useState(null);
-  const [graphRef,setGraphRef]=useState(''), [graphTool,setGraphTool]=useState(null);
+  const [graphEntry,setGraphEntry]=useState(null), [graphTool,setGraphTool]=useState(null);
   const [inboxRequest,setInboxRequest]=useState(0);
   const closeMobile=useCallback(()=>setMobile(false),[]);
   useEffect(()=>{
@@ -67,7 +67,7 @@ function App() {
     if(!pageNames.has(name))return;
     const hash=name==='graph' && focusRef ? '#graph='+encodeURIComponent(focusRef) : '#'+name;
     if(location.hash!==hash)history.pushState(null,'',hash);
-    if(name==='graph')setGraphRef(focusRef);
+    if(name==='graph' && focusRef)setGraphEntry({ref:focusRef});
     setPage(name);setMobile(false);
   },[]);
   const openGraph=useCallback(ref=>go('graph',ref),[go]);
@@ -147,8 +147,8 @@ function App() {
       setMobile(false);
       if(note){setPage('memory');void openNote(note).catch(e=>toast(e.message,true));}
       else if(id)void openMessage(id,true).catch(e=>toast(e.message,true));
-      else if(params.has('graph')){setGraphRef(params.get('graph'));setPage('graph');}
-      else{const name=location.hash.slice(1)||'overview';if(pageNames.has(name)){if(name==='graph')setGraphRef('');setPage(name);}}};
+      else if(params.has('graph')){setGraphEntry({ref:params.get('graph')});setPage('graph');}
+      else{const name=location.hash.slice(1)||'overview';if(pageNames.has(name))setPage(name);}};
     hash();window.addEventListener('hashchange',hash);return()=>window.removeEventListener('hashchange',hash);
   },[hasState,openMessage,openNote,toast]);
   if(!state)return <div className="startup"><img src="/icon.svg" alt=""/><h1>CyberBoss</h1><p>{connectionError||'正在连接你的本地工作台…'}</p>{connectionError&&<button onClick={()=>void refresh()}>重新连接</button>}</div>;
@@ -174,7 +174,9 @@ function App() {
       </div>}
       {state.agent.approvals.length>0&&page!=='chat'&&<div className="global-alert" role="status"><CircleAlert size={18}/><span>有 {state.agent.approvals.length} 项请求等待你处理</span><Button onClick={()=>go('chat')}>查看并处理</Button></div>}
       <Chat active={page==='chat'} inboxRequest={inboxRequest}/>
-      <div className={`page-content page-${page}`} hidden={page==='chat'}><Procrastination key={guideEntry?.key||'general'} entry={guideEntry} active={page==='start-guide'} startBreathing={startBreathing}/><DecisionGuide active={page==='decisions'}/>{page==='overview'&&<Overview/>}{page==='tasks'&&<Tasks/>}{page==='tools'&&<Toolbox/>}{page==='memory'&&<Memory/>}{page==='graph'&&<RelationshipGraph initialRef={graphRef}/>}{page==='jobs'&&<Jobs/>}{page==='timeline'&&<Timeline/>}{page==='answer-book'&&<AnswerBook/>}{page==='settings'&&<Settings/>}</div>
+      <div className={`page-content page-${page}`} hidden={page==='chat'}><Procrastination key={guideEntry?.key||'general'} entry={guideEntry} active={page==='start-guide'} startBreathing={startBreathing}/><DecisionGuide active={page==='decisions'}/>{page==='overview'&&<Overview/>}{page==='tasks'&&<Tasks/>}{page==='tools'&&<Toolbox/>}{page==='memory'&&<Memory/>}
+        <RelationshipGraph active={page==='graph'} entry={graphEntry} obscured={!!(editingTask || editingNote || graphTool || searching || breathing || mobile)}/>
+        {page==='jobs'&&<Jobs/>}{page==='timeline'&&<Timeline/>}{page==='answer-book'&&<AnswerBook/>}{page==='settings'&&<Settings/>}</div>
     </main></div>{notice&&<div className={`toast ${notice.error?'error':''}`} role="status"><span>{notice.text}</span><button className="icon-button" aria-label="关闭提示" onClick={()=>setNotice(null)}><X size={16}/></button></div>}
     {historyMessage&&<Dialog title="历史消息" onClose={()=>setHistoryMessage(null)} wide><small>{fmt(historyMessage.createdAt)}</small><p className="preserve-lines">{historyMessage.text}</p><div className="attachments">{historyMessage.images?.some(i=>i.expiredAt)&&<small>临时图片已按保留策略清理</small>}{(historyMessage.images||[]).filter(i=>!i.expiredAt).map(image=><a key={image.id} href={`/api/chat-image?id=${encodeURIComponent(image.id)}`} target="_blank" rel="noreferrer"><img src={`/api/chat-image?id=${encodeURIComponent(image.id)}`} alt={image.name}/></a>)}</div><ReminderActions message={state.messages.find(m=>m.id===historyMessage.id)||historyMessage} onNavigate={()=>setHistoryMessage(null)}/></Dialog>}
     {editingJob&&<JobEditor job={editingJob} close={()=>editJob(null)}/>}

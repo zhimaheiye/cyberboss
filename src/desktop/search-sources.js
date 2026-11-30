@@ -33,9 +33,10 @@ class SearchSources {
     return result;
   }
   taskDocument(t) {
-    return document('task', t.id, t.untrusted_text?.title || t.title,
+    const doc = document('task', t.id, t.untrusted_text?.title || t.title,
       [t.untrusted_text?.description || t.description, `状态：${t.completed ? '已完成' : '未完成'}`,
         t.due && `计划日期：${t.due.date} ${t.due.time || ''}`, t.recurrence && `周期：${t.recurrence}`].filter(Boolean).join('\n'), t.completed_at || t.created_at, 'tasks');
+    return { ...doc, completed: !!t.completed };
   }
   async collect(selected = SOURCES) {
     const docs = [], warnings = [], a = this.app, d = a.store.data;
@@ -86,7 +87,7 @@ class SearchSources {
     }
     return { docs, warnings, collectedAt: new Date().toISOString() };
   }
-  async read(ref) {
+  async read(ref, collections) {
     if (typeof ref !== 'string' || ref.length > 1000) throw new Error('来源标识无效');
     const index = ref.indexOf(':'), source = ref.slice(0, index), id = decodeURIComponent(ref.slice(index + 1));
     if (!SOURCES.includes(source)) throw new Error('未知来源');
@@ -94,8 +95,13 @@ class SearchSources {
       const { task } = await this.app.todo.call('get_task', { id, timezone: 'Asia/Shanghai' });
       return this.taskDocument(task);
     }
-    const { docs } = await this.collect([source]), doc = docs.find(item => item.ref === ref);
-    if (!doc) throw new Error('原记录已不存在或暂时不可读取');
+    const collection = collections?.get(source) || await this.collect([source]);
+    collections?.set(source, collection);
+    const doc = collection.docs.find(item => item.ref === ref);
+    if (!doc) {
+      if (collection.warnings.length) throw new Error(collection.warnings.join('；'));
+      throw Object.assign(new Error('当前来源中没有这条记录'), { code: 'SOURCE_MISSING' });
+    }
     return doc;
   }
 }

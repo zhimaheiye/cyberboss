@@ -49,31 +49,103 @@ export function SearchDialog({ close, choose, initialQuery = '', onNavigate, sav
   </Dialog>;
 }
 
+const pastStates = new Set(['completed', 'archived', 'missing']);
+const endpointLabels = { completed: '已完成', archived: '已归档', missing: '不在当前来源中', unavailable: '暂时无法读取' };
+const decisionLabels = { suggested: 'AI 关联建议', confirmed: '已确认关联', dismissed: '已忽略' };
+
+function ConnectionCard({ link, sourceRef, onRead, onReview, onRecheck }) {
+  const forward = sourceRef === link.fromRef;
+  const otherRef = forward ? link.toRef : link.fromRef;
+  const otherTitle = forward ? link.toTitle : link.fromTitle;
+  const ownState = forward ? link.fromState : link.toState;
+  const otherState = forward ? link.toState : link.fromState;
+  const bothCurrent = ownState === 'available' && otherState === 'available';
+  const canReview = [ownState, otherState].every(state => state === 'available' || state === 'completed');
+  const notes = [ownState && endpointLabels[ownState] && '本记录' + endpointLabels[ownState],
+    otherState && endpointLabels[otherState] && '关联记录' + endpointLabels[otherState]].filter(Boolean);
+  if (bothCurrent && link.stale) notes.push('原内容已更新，关联依据待核对');
+  return <article className="connection-card">
+    <div className="section-heading"><strong>{otherTitle}</strong><Badge>{decisionLabels[link.status]}</Badge></div>
+    {notes.length > 0 && <small>{notes.join(' · ')}</small>}
+    <p className="preserve-lines">{link.reason}</p>
+    <small>{fmt(link.updatedAt)} · {link.proposedBy === 'agent' ? 'Agent 提出' : '你建立的关联'}</small>
+    <div className="actions">
+      {otherState !== 'missing' && otherState !== 'unavailable' && <Button onClick={() => onRead(otherRef)}>查看原文</Button>}
+      {link.status === 'suggested' && canReview && !link.stale && <Button onClick={() => onReview(link, 'confirmed')}>确认关联</Button>}
+      {canReview && link.stale && link.status !== 'dismissed' && <Button onClick={() => onRecheck({ref:otherRef, title:otherTitle, reason:link.reason, version:link.version})}>核对依据</Button>}
+      {link.status !== 'dismissed' && <Button onClick={() => onReview(link, 'dismissed')}>忽略关联</Button>}
+    </div>
+    {!!link.history?.length && <details className="connection-history"><summary>关联记录</summary>{link.history.map((entry, index) =>
+      <p key={index}><small>{fmt(entry.at)} · {entry.actor === 'agent' ? 'Agent' : '你'} · {{ suggested:'提出建议', confirmed:'确认关联', dismissed:'忽略关联' }[entry.status]}</small>
+        {entry.reason && <span>{entry.reason}</span>}</p>)}</details>}
+  </article>;
+}
+
 export function Connections({ sourceRef, title, onChat }) {
   const { state, ask, toast } = useWorkbench(), [data, setData] = useState(null), [error, setError] = useState('');
+  const [attempt, setAttempt] = useState(0), [reading, setReading] = useState(false);
   const [searching, setSearching] = useState(false), [candidate, setCandidate] = useState(null), [viewing, setViewing] = useState(null);
-  async function load() { const next = await tool('cb_toolbox', { action: 'related', ref: sourceRef }); setData(next); setError(''); }
-  useEffect(() => { let alive = true; tool('cb_toolbox', { action: 'related', ref: sourceRef }).then(d => { if (alive) { setData(d); setError(''); } }).catch(e => { if (alive) setError(e.message); }); return () => { alive = false; }; }, [sourceRef, state.toolboxRevision, state.taskRevision]);
+  const reload = () => setAttempt(value => value + 1);
+  useEffect(() => {
+    let alive = true;
+    setReading(true); setError('');
+    tool('cb_toolbox', { action:'related', ref:sourceRef }).then(result => {
+      if (alive) setData({sourceRef, links:result.links});
+    }).catch(e => { if (alive) setError(e.message); }).finally(() => { if (alive) setReading(false); });
+    return () => { alive = false; };
+  }, [sourceRef, state.toolboxRevision, state.taskRevision, state.noteRevision, attempt]);
+
+  const links = data?.sourceRef === sourceRef ? data.links : [];
+  const current = [], historical = [], dismissed = [];
+  for (const link of links) {
+    if (link.status === 'dismissed') dismissed.push(link);
+    else if (pastStates.has(link.fromState) || pastStates.has(link.toState)) historical.push(link);
+    else current.push(link);
+  }
+  async function review(link, status) {
+    await tool('cb_toolbox', {action:'review', id:link.id, version:link.version, status});
+    reload();
+  }
+  async function recheck(info) {
+    const [from, to] = await Promise.all([sourceRef, info.ref].map(ref => tool('cb_recall', {action:'read', ref})));
+    setCandidate({...info, from, to});
+  }
+  const cards = items => items.map(link => <ConnectionCard key={link.id} link={link} sourceRef={sourceRef} onRead={setViewing} onReview={review} onRecheck={recheck}/>);
+  const retry = <Button disabled={reading} onClick={reload}>{reading ? '正在读取…' : '重新读取'}</Button>;
+  function readFailure(items) {
+    const causes = new Set();
+    for (const link of items) {
+      if (link.fromState === 'unavailable') causes.add(link.fromError || '');
+      if (link.toState === 'unavailable') causes.add(link.toError || '');
+    }
+    if (!causes.size) return null;
+    const messages = [...causes].filter(Boolean);
+    return <div className="hint" role="status">部分关联的原记录暂时读不到。 {retry}
+      {messages.length > 0 && <details><summary>读取详情</summary>{messages.map(message => <p key={message}>{message}</p>)}</details>}
+    </div>;
+  }
   return <section className="connections"><div className="section-heading"><h3>相关工具与资料</h3><Button onClick={() => setSearching(true)}><Plus size={15}/>关联内容</Button></div>
     <Button onClick={() => { onChat?.(); ask(`请读取 ${sourceRef}「${title}」，结合它的具体需求，用 cb_recall 跨来源检索可用工具、相关事件、对话和笔记。阅读原文后说明联系和限制，用 cb_toolbox 保存有依据的关联建议；如果已有可推进的授权任务，请继续完成相应工作。`); }}>让 Agent 找有用的联系</Button>
-    {error && <p className="alert error">{error}</p>}{data?.links.filter(l => l.status !== 'dismissed').map(link => {
-      const forward = link.fromRef === sourceRef, ref = forward ? link.toRef : link.fromRef;
-      return <article className="connection-card" key={link.id}><div className="section-heading"><strong>{forward ? link.toTitle : link.fromTitle}</strong><Badge>{link.stale ? '原内容已变化 / 待核对' : link.status === 'confirmed' ? '已确认关联' : 'AI 关联建议'}</Badge></div>
-        <p className="preserve-lines">{link.reason}</p><small>{fmt(link.updatedAt)} · {link.proposedBy === 'agent' ? 'Agent 提出' : '你建立的关联'}</small>
-        <div className="actions"><Button onClick={() => setViewing(ref)}>查看原文</Button>{link.status === 'suggested' && <Button disabled={link.stale} onClick={async () => { await tool('cb_toolbox', { action: 'review', id: link.id, version: link.version, status: 'confirmed' }); await load(); }}>确认关联</Button>}
-          <Button onClick={async () => { await tool('cb_toolbox', { action: 'review', id: link.id, version: link.version, status: 'dismissed' }); await load(); }}>忽略关联</Button></div>
-        <details className="connection-history"><summary>关联记录</summary>{link.history.map((entry, index) => <p key={index}><small>{fmt(entry.at)} · {entry.actor === 'agent' ? 'Agent' : '你'} · {{ suggested: '提出建议', confirmed: '确认关联', dismissed: '忽略关联' }[entry.status]}</small>{entry.reason && <span>{entry.reason}</span>}</p>)}</details></article>;
-    })}
-    {data && !data.links.some(l => l.status !== 'dismissed') && <p className="hint">还没有关联，可自行添加，也可以让 Agent 检索后补充。</p>}
-    {data?.links.some(l => l.status === 'dismissed') && <details><summary>已忽略的关联</summary>{data.links.filter(l => l.status === 'dismissed').map(l => <p key={l.id}>{l.fromTitle} ↔ {l.toTitle}：{l.reason}</p>)}</details>}
+    {error ? <div className="alert error" role="alert">{error} {retry}</div> : readFailure(current)}
+    {cards(current)}
+    {!error && !reading && data?.sourceRef === sourceRef && !links.length && <p className="hint">还没有关联。</p>}
+    {reading && data?.sourceRef !== sourceRef && <p role="status" className="muted">正在读取关联…</p>}
+    {historical.length > 0 && <details><summary>历史关联 · {historical.length}</summary>{readFailure(historical)}{cards(historical)}</details>}
+    {dismissed.length > 0 && <details><summary>已忽略的关联 · {dismissed.length}</summary>{readFailure(dismissed)}{cards(dismissed)}</details>}
     {searching && <SearchDialog initialQuery={title} close={() => setSearching(false)} onNavigate={onChat} choose={item => { setCandidate(item); setSearching(false); }}/>}
-    {candidate && <Dialog title={`关联到「${candidate.title}」`} onClose={() => setCandidate(null)}><Form onSave={async fields => {
-      const [from, to] = await Promise.all([tool('cb_recall', { action: 'read', ref: sourceRef }), tool('cb_recall', { action: 'read', ref: candidate.ref })]);
-      const latest = await tool('cb_toolbox', { action: 'related', ref: sourceRef });
-      const old = latest.links.find(l => l.fromRef === candidate.ref || l.toRef === candidate.ref);
-      await tool('cb_toolbox', { action: 'link', fromRef: from.ref, toRef: to.ref, fromHash: from.hash, toHash: to.hash, reason: fields.get('reason'), ...(old ? { version: old.version } : {}) });
-      setCandidate(null); await load(); toast('关联已保存');
-    }}><Field label="有什么联系 / 怎么用"><textarea name="reason" rows={4} maxLength={6000} required/></Field></Form></Dialog>}
+    {candidate && <Dialog title={`关联到「${candidate.title}」`} onClose={() => setCandidate(null)}>{candidate.from && <div>
+      {[candidate.from,candidate.to].map(doc=><details key={doc.ref}><summary>{doc.title}</summary><p className="source-excerpt"><LinkText text={doc.text}/></p>
+        {doc.nextOffset != null && <Button onClick={()=>setViewing(doc.ref)}>查看完整原文</Button>}</details>)}
+    </div>}<Form onSave={async fields => {
+      const [from, to] = candidate.from ? [candidate.from, candidate.to] : await Promise.all([tool('cb_recall', { action: 'read', ref: sourceRef }), tool('cb_recall', { action: 'read', ref: candidate.ref })]);
+      let version = candidate.version;
+      if (version == null) {
+        const latest = await tool('cb_toolbox', { action:'related', ref:sourceRef });
+        version = latest.links.find(l => l.fromRef === candidate.ref || l.toRef === candidate.ref)?.version;
+      }
+      await tool('cb_toolbox', { action:'link', fromRef:from.ref, toRef:to.ref, fromHash:from.hash, toHash:to.hash, reason:fields.get('reason'), version });
+      setCandidate(null); reload(); toast('关联已保存');
+    }}><Field label="有什么联系 / 怎么用"><textarea name="reason" rows={4} maxLength={6000} defaultValue={candidate.reason || ''} required/></Field></Form></Dialog>}
     {viewing && <SourceViewer sourceRef={viewing} close={() => setViewing(null)} onNavigate={onChat}/>}
   </section>;
 }
