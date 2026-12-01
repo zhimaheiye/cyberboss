@@ -3,7 +3,7 @@ const path = require('path');
 const { writeJson } = require('./store');
 const { SearchSources, SOURCES, hash } = require('./search-sources');
 const defaults = () => ({ version: 1, enabled: false, endpoint: '', model: '', apiKey: '', dimensions: null,
-  chunkSize: 1600, batchSize: 8, autoIndex: true, sources: [...SOURCES] });
+  chunkSize: 1600, batchSize: 8, autoIndex: true, sources: SOURCES.filter(source => source !== 'habit') });
 const signature = c => hash(JSON.stringify([c.endpoint, c.model, c.dimensions, c.chunkSize]));
 function tokens(query) {
   const q = query.normalize('NFKC').toLocaleLowerCase(), result = [q];
@@ -58,7 +58,7 @@ class Retrieval {
     const c = { ...defaults(), enabled: input.enabled === true, endpoint,
       model: String(input.model || '').trim().slice(0, 200), apiKey: input.clearKey ? '' : input.apiKey ? String(input.apiKey).trim() : endpoint === previous.endpoint ? previous.apiKey : '',
       dimensions: input.dimensions ? Number(input.dimensions) : null, chunkSize: Number(input.chunkSize || 1600), batchSize: Number(input.batchSize || 8),
-      autoIndex: input.autoIndex === true, sources: Array.isArray(input.sources) ? [...new Set(input.sources.filter(s => SOURCES.includes(s)))] : [...SOURCES] };
+      autoIndex: input.autoIndex === true, sources: Array.isArray(input.sources) ? [...new Set(input.sources.filter(s => SOURCES.includes(s)))] : previous.sources };
     if (c.enabled && (!c.endpoint || !c.model || !c.sources.length)) throw new Error('启用向量检索需要接口、模型和至少一个来源');
     if (c.dimensions !== null && (!Number.isInteger(c.dimensions) || c.dimensions < 1 || c.dimensions > 65536)) throw new Error('向量维度需为 1～65536 的整数或留空');
     if (!Number.isInteger(c.chunkSize) || c.chunkSize < 300 || c.chunkSize > 4000 || !Number.isInteger(c.batchSize) || c.batchSize < 1 || c.batchSize > 32) throw new Error('分段长度为 300～4000，批量为 1～32');

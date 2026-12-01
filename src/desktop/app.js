@@ -17,6 +17,7 @@ const { Notifications } = require("./notifications");
 const { inboxSummary } = require("./inbox");
 const { Breathing } = require("./breathing");
 const { AnswerBook } = require("./answer-book");
+const { Habits } = require('./habits');
 const { DecisionGuide } = require('./decision-guide');
 const { Procrastination } = require('./procrastination');
 const { Toolbox } = require('./toolbox');
@@ -42,6 +43,7 @@ class DesktopApp {
     this.browser = new BrowserBridge(this.store, this.maintenance, changed); this.skills = new LearnedSkills(this.store);
     this.breathing = new Breathing(this.store, changed);
     this.answerBook = new AnswerBook(dir);
+    this.habits = new Habits(dir);
     this.decisionGuide = new DecisionGuide(dir);
     this.procrastination = new Procrastination(this);
     this.toolbox = new Toolbox(this.store);
@@ -84,7 +86,8 @@ class DesktopApp {
       memoryDir: path.join(this.store.dir, "memory"), stateDir: this.store.dir, error: this.error || "",
       pushPublicKey: d.vapid?.publicKey, nextCheckinAt: d.nextCheckinAt, quiet: this.notifications.isQuiet(),
       pending: this.queue.peekForAccount("desktop").length, taskRevision: this.taskRevision, taskHistoryRevision: d.taskEvents.length,
-      toolboxRevision: this.toolbox.revision, noteRevision: this.store.noteRevision, indexing: this.retrieval.progress, retention: this.retention.view(),
+      toolboxRevision: this.toolbox.revision, noteRevision: this.store.noteRevision, habitsRevision: this.habits.revision,
+      indexing: this.retrieval.progress, retention: this.retention.view(),
       threadMaintenance: this.threadMaintenance.view(), moraine: this.moraine.view() };
   }
   enqueue(text, { jobId = "", id = crypto.randomUUID(), background = true } = {}) {

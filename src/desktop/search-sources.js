@@ -3,7 +3,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { observationKind } = require('./observations');
 const { listTaskPages } = require('./opentodo');
-const SOURCES = ['task', 'tool', 'job', 'event', 'chat', 'note', 'decision', 'reference', 'run', 'skill', 'task-event', 'answer', 'favorite', 'breathing', 'start-guide'];
+const SOURCES = ['task', 'tool', 'job', 'event', 'chat', 'note', 'decision', 'reference', 'run', 'skill', 'task-event', 'answer', 'favorite', 'breathing', 'start-guide', 'habit'];
 const hash = text => crypto.createHash('sha256').update(text).digest('hex');
 const sourceRef = (source, id) => `${source}:${encodeURIComponent(String(id))}`;
 function document(source, id, title, text, date, page, archived = false) {
@@ -49,6 +49,19 @@ class SearchSources {
         if (source === 'job') for (const j of d.jobs) push(source, j.id, j.title,
           [j.instructions, j.notificationText, j.contexts, `状态：${j.status}`, JSON.stringify(j.schedule), j.blocker?.evidence,
             d.workStates?.[j.id] && `持续进展：${JSON.stringify(d.workStates[j.id])}`].filter(Boolean).join('\n'), d.workStates?.[j.id]?.updatedAt || j.createdAt, 'jobs', j.status === 'done');
+        if (source === 'habit') for (const habit of a.habits.records) {
+          const units = { day: '天', week: '周', month: '个月' };
+          const schedules = habit.plans.map(plan => `${plan.start} 起每 ${plan.interval} ${units[plan.unit]}一次`);
+          push(source, habit.id, habit.title, [habit.description, ...schedules].filter(Boolean).join('\n'),
+            habit.updatedAt, 'habits', habit.archived);
+          for (const [start, entry] of Object.entries(habit.entries)) {
+            if (entry.status === null && !entry.note) continue;
+            const period = start === entry.end ? start : `${start} 至 ${entry.end}`;
+            const status = { done: '已完成', not_done: '未完成' }[entry.status] || '未选完成状态';
+            push(source, `${habit.id}/${start}`, `${habit.title} · ${period}`,
+              [`本期打卡：${status}`, entry.note].filter(Boolean).join('\n'), entry.updatedAt, 'habits', habit.archived);
+          }
+        }
         if (source === 'event') for (const e of d.observations) push(source, e.id, e.text.slice(0, 60), `${e.text}\n记录分类：${observationKind(e) === 'execution' ? 'Agent 执行记录' : '生活观察'}\n来源：${e.source}\n依据类型：${e.evidence}`, e.observedAt, 'timeline');
         if (source === 'event') for (const e of d.workEvents || []) push(source, `work-${e.id}`, d.jobs.find(j => j.id === e.jobId)?.title || '托管事项事件',
           JSON.stringify({ kind: e.kind, actor: e.actor, source: e.source, data: e.data, progress: e.progress, outcome: e.outcome }), e.createdAt, 'jobs');

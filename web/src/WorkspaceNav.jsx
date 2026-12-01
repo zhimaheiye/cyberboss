@@ -1,9 +1,9 @@
 import React, { useEffect, useRef } from 'react';
-import { LayoutDashboard, CheckSquare, Workflow, MessagesSquare, BookOpen, History, Settings2, Sparkles, Compass, GitBranch, Wrench, Network, Search, X } from 'lucide-react';
+import { LayoutDashboard, CheckSquare, CalendarCheck, Workflow, MessagesSquare, BookOpen, History, Settings2, Sparkles, Compass, GitBranch, Wrench, Network, Search, X } from 'lucide-react';
 
 const groups = [
   ['日常', [
-    ['overview', '今天', LayoutDashboard], ['tasks', '待办事项', CheckSquare],
+    ['overview', '今天', LayoutDashboard], ['tasks', '待办事项', CheckSquare], ['habits', '习惯打卡', CalendarCheck],
     ['chat', '对话', MessagesSquare], ['jobs', '交给 Agent', Workflow], ['timeline', '生活时间线', History],
   ]],
   ['资料', [

@@ -8,6 +8,7 @@ const { compileFrontend } = require("./frontend");
 const { readRunHistory } = require("./run-history");
 const { readRelationshipGraph } = require("./relationship-graph");
 const { inboxPage } = require("./inbox");
+const { HabitConflict } = require('./habits');
 
 async function startDesktop(config) {
   // rrule's floating wall-clock dates are evaluated from a stable UTC host zone.
@@ -68,6 +69,11 @@ async function startDesktop(config) {
         if (req.method === 'GET' && url.pathname === '/api/work') return json(res, 200, app.work.view(url.searchParams.get('jobId')));
         if (req.method === 'GET' && url.pathname === '/api/preferences') return json(res, 200, app.preferences.view());
         if (req.method === "GET" && url.pathname === "/api/answer-book") return json(res, 200, app.answerBook.view());
+        if (req.method === 'GET' && url.pathname === '/api/habits') return json(res, 200, app.habits.view());
+        if (req.method === 'GET' && url.pathname === '/api/habits/history') return json(res, 200,
+          app.habits.history(url.searchParams.get('id'), url.searchParams.get('before')));
+        if (req.method === 'GET' && url.pathname === '/api/habits/period') return json(res, 200,
+          app.habits.period(url.searchParams.get('id'), url.searchParams.get('date')));
         if (req.method === 'GET' && url.pathname === '/api/decision-guide') return json(res, 200, app.decisionGuide.view());
         if (req.method === 'GET' && url.pathname === '/api/procrastination') return json(res, 200, app.procrastination.view());
         if (req.method === 'GET' && url.pathname === '/api/decision-guide/reference') return json(res, 200, app.decisionGuide.reference(url.searchParams.get('name')));
@@ -92,6 +98,11 @@ async function startDesktop(config) {
         const body = await readBody(req, url.pathname === "/api/chat" ? CHAT_BODY_LIMIT : undefined);
         let result;
         switch (url.pathname) {
+          case '/api/habits/save':
+          case '/api/habits/checkin':
+            if (auth) throw new Error('请在打卡专区记录自己的习惯');
+            result = url.pathname === '/api/habits/save' ? app.habits.save(body) : app.habits.checkin(body);
+            break;
           case '/api/library-pages/open': {
             if (auth || req.headers.origin !== origin) throw new Error('请在工作台页面点击打开网页');
             if (typeof body.id !== 'string' || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(body.id))
@@ -246,13 +257,14 @@ async function startDesktop(config) {
       const assets = { "/": ["index.html", "text/html; charset=utf-8"],
         "/style.css": ["style.css", "text/css; charset=utf-8"], "/sw.js": ["sw.js", "text/javascript; charset=utf-8"],
         "/views.css": ["views.css", "text/css; charset=utf-8"], "/graph.css": ["graph.css", "text/css; charset=utf-8"],
+        "/habits.css": ["habits.css", "text/css; charset=utf-8"],
         "/manifest.webmanifest": ["manifest.webmanifest", "application/manifest+json"], "/icon.svg": ["icon.svg", "image/svg+xml"] };
       const asset = assets[url.pathname];
       if (!asset || req.method !== "GET") return json(res, 404, { error: "页面不存在" });
       if (url.pathname === "/") res.setHeader("Set-Cookie", `cyberboss_desktop=${app.store.data.apiToken}; Path=/; HttpOnly; SameSite=Strict`);
       res.setHeader("Content-Type", asset[1]); res.end(fs.readFileSync(path.join(publicDir, asset[0])));
     } catch (error) {
-      if (!res.headersSent) json(res, 400, { error: error.message }); else res.end();
+      if (!res.headersSent) json(res, error instanceof HabitConflict ? 409 : 400, { error: error.message }); else res.end();
     }
   });
   await new Promise((resolve, reject) => { server.once("error", reject); server.listen(port, "127.0.0.1", resolve); });

@@ -8,6 +8,7 @@ import RelationshipGraph from './RelationshipGraph';
 import { workbenchTaskFilter } from '../../src/shared/task-visibility.js';
 import Chat from './Chat';
 import Tasks, { TaskEditor } from './Tasks';
+import Habits from './Habits';
 import Jobs, { JobEditor, Acknowledge } from './Jobs';
 import { Memory, Timeline, NoteEditor } from './Records';
 import ReminderActions, { directReminderTask } from './ReminderActions';
@@ -40,6 +41,11 @@ function Notice({ value, close }) {
     <span>{value.text}</span><button className="icon-button" aria-label="关闭提示" onClick={close}><X size={16}/></button>
   </div>;
 }
+function habitEntryFromId(value) {
+  if (!value) return null;
+  const [id, start] = value.split('/');
+  return {id, start};
+}
 function App() {
   const [state,setState]=useState(null),[connected,setConnected]=useState(false),[connectionError,setConnectionError]=useState(''),[page,setPage]=useState('overview'),[mobile,setMobile]=useState(false);
   const [tasks,setTasks]=useState([]),[taskLoading,setTaskLoading]=useState(false),[taskError,setTaskError]=useState(''),[includeCompleted,setIncludeCompleted]=useState(false);
@@ -48,6 +54,7 @@ function App() {
   const [searching, setSearching] = useState(false);
   const [selectedJob,setSelectedJob]=useState(null);
   const [guideEntry,setGuideEntry]=useState(null);
+  const [habitEntry,setHabitEntry]=useState(null);
   const [editingJob,editJob]=useState(null),[ackJob,acknowledgeJob]=useState(null);
   const [editingNote,setEditingNote]=useState(null),[sourceView,setSourceView]=useState(null),[selectedRun,setSelectedRun]=useState(null);
   const [searchState,setSearchState]=useState(null);
@@ -85,12 +92,21 @@ function App() {
   const go=useCallback((name, focusRef='')=>{
     if(!pageNames.has(name))return;
     leaveRecords();
-    const hash=name==='graph' && focusRef ? '#graph='+encodeURIComponent(focusRef) : '#'+name;
+    let hash='#'+name;
+    if(name==='graph' && focusRef)hash='#graph='+encodeURIComponent(focusRef);
+    if(name==='habits'){
+      setHabitEntry(habitEntryFromId(focusRef));
+      if(focusRef)hash='#habit='+encodeURIComponent(focusRef);
+    }
     if(location.hash!==hash)history.pushState(null,'',hash);
     if(name==='graph' && focusRef)setGraphEntry({ref:focusRef});
     setPage(name);setMobile(false);
   },[leaveRecords]);
   const openGraph=useCallback(ref=>go('graph',ref),[go]);
+  const closeHabitEntry=useCallback(()=>{
+    setHabitEntry(null);
+    if(location.hash.startsWith('#habit='))history.replaceState(null,'','#habits');
+  },[]);
   const openInbox=useCallback(()=>{setMobile(false);setInbox(true);},[]);
   const openSearch=()=>{closeMobile();setSearching(true);};
   const openGuide=useCallback(task=>{
@@ -161,6 +177,7 @@ function App() {
     if(doc.source==='job') return openJob(doc.id);
     if(doc.source==='chat') return openMessage(doc.id);
     if(doc.source==='note') return openNote(doc.id);
+    if(doc.source==='habit') return go('habits',doc.id);
     if(doc.source==='tool')return openTool(doc.id);
     if(doc.source==='run'){setSelectedRun(await api(`run?id=${encodeURIComponent(doc.id)}`));return;}
     go(doc.page);setSourceView(doc.ref);
@@ -210,8 +227,9 @@ function App() {
       setMobile(false);
       if(note){setPage('memory');void openNote(note).catch(e=>toast(e.message,true));}
       else if(id)void openNotification(id).catch(e=>toast(e.message,true));
+      else if(params.has('habit')){setHabitEntry(habitEntryFromId(params.get('habit')));setPage('habits');}
       else if(params.has('graph')){setGraphEntry({ref:params.get('graph')});setPage('graph');}
-      else{const name=location.hash.slice(1)||'overview';if(pageNames.has(name))setPage(name);}};
+      else{const name=location.hash.slice(1)||'overview';if(pageNames.has(name)){if(name==='habits')setHabitEntry(null);setPage(name);}}};
     const notificationClick=event=>{
       if(event.data?.type!=='open-reminder' || !event.data.id)return;
       event.ports[0]?.postMessage('received');
@@ -244,6 +262,7 @@ function App() {
       {state.agent.approvals.length>0&&page!=='chat'&&<div className="global-alert" role="status"><CircleAlert size={18}/><span>有 {state.agent.approvals.length} 项请求等待你处理</span><Button onClick={()=>go('chat')}>查看并处理</Button></div>}
       <Chat active={page==='chat'}/>
       <div className={`page-content page-${page}`} hidden={page==='chat'}><Procrastination key={guideEntry?.key||'general'} entry={guideEntry} active={page==='start-guide'} startBreathing={startBreathing}/><DecisionGuide active={page==='decisions'}/>{page==='overview'&&<Overview/>}{page==='tasks'&&<Tasks/>}{page==='tools'&&<Toolbox/>}{page==='memory'&&<Memory/>}
+        {page==='habits'&&<Habits entry={habitEntry} onCloseEntry={closeHabitEntry}/>}
         <RelationshipGraph active={page==='graph'} entry={graphEntry} obscured={!!(records.length || inbox || historyMessage || editingNote || searching || breathing || mobile)}/>
         {page==='jobs'&&<Jobs/>}{page==='timeline'&&<Timeline/>}{page==='answer-book'&&<AnswerBook/>}{page==='settings'&&<Settings/>}</div>
     </main></div>{notice&&<Notice value={notice} close={()=>setNotice(null)}/>}
