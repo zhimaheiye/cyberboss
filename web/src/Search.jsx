@@ -64,7 +64,12 @@ export function SearchDialog({ close, choose, initialQuery = '', initialSource =
   return <Dialog title={lockedSource === 'task' ? '选择关联待办' : choose ? '查找要关联的内容' : '搜索整个工作台'} onClose={close} wide><form className="filter-bar" onSubmit={e => { e.preventDefault(); if (!busy) void search(); }}>
     <div className="search-input"><Search size={17}/><input autoFocus aria-label="检索内容" value={query} onChange={e => setQuery(e.target.value)} placeholder="描述你想解决的事，或输入关键词…" maxLength={2000} required/></div>
     {!lockedSource && <select aria-label="来源" value={source} onChange={e => {setSource(e.target.value);resetResults();}}><option value="">所有来源</option>{Object.entries(sourceNames).map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select>}
-    <button disabled={busy}>{busy ? '检索中…' : '搜索'}</button></form>{!choosingTask && <label className="check"><input type="checkbox" checked={archived} onChange={e => {setArchived(e.target.checked);resetResults();}}>包含归档 / 停用内容</label>}
+    <button disabled={busy}>{busy ? '检索中…' : '搜索'}</button>
+  </form>
+    {!choosingTask && <label className="check">
+      <input type="checkbox" checked={archived} onChange={e => {setArchived(e.target.checked);resetResults();}} />
+      包含归档 / 停用内容
+    </label>}
     {error && <p className="alert error">{error}</p>}{result && <><p className="hint">{result.mode === 'hybrid' ? '关键词 + 向量' : '关键词'} · {result.total} 条结果</p>
       {result.warnings.map((warning, i) => <p className="hint" key={i}>{warning}</p>)}<div className="search-results">{result.items.map((item, i) => <article className="panel" key={`${item.ref}:${i}`}>
         <div className="section-heading"><Badge>{sourceNames[item.source]}</Badge><small>{item.completed && '已完成 · '}{fmt(item.date)}</small></div><h3>{item.title}</h3><p className="source-excerpt">{item.snippet}</p>
