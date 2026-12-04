@@ -2,7 +2,7 @@ const fs = require("fs");
 const path = require("path");
 const { CodexRpcClient } = require("../adapters/runtime/codex/rpc-client");
 const { mapCodexMessageToRuntimeEvent } = require("../adapters/runtime/codex/events");
-const { recordEvent, finishProgress } = require("./run-progress");
+const { recordEvent, finishProgress, preview } = require("./run-progress");
 
 class DesktopAgent {
   constructor({ config, store, toolNames, changed, app, lane = 'chat' }) {
@@ -75,9 +75,16 @@ class DesktopAgent {
     const active = { background, run, text: "", final: "", threadId: "", turnId: "", startedAt: new Date().toISOString(), finish, fail };
     this.active = active; this.changed();
     if (run) { run.progress = { phase: "connecting", lastEventAt: active.startedAt }; run.updatedAt = active.startedAt; }
-    const timer = setTimeout(() => {
-      fail(new Error("本次执行超过 15 分钟，已停止并等待核对；不会自动重放可能已执行的动作"));
-    }, 15 * 60_000);
+    const deadline = Date.now() + 45 * 60_000;
+    let timer;
+    active.armTimeout = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        const cause = run?.modelRetry?.detail;
+        fail(new Error(cause ? '等待 Codex 重试超时，最近一次原因：' + cause : '本次执行超过等待时限，已停止并等待核对'));
+      }, Math.min(15 * 60_000, Math.max(0, deadline - Date.now())));
+    };
+    active.armTimeout();
     try {
       const rpc = await this.initialize();
       if (run?.cancelRequested) throw new Error('本次任务已取消');
@@ -171,6 +178,17 @@ class DesktopAgent {
     if (!a.turnRequested && message.id == null) return;
     const turnId = p.turnId || p.turn?.id;
     if (a.turnId && turnId && turnId !== a.turnId) return;
+    if (message.method === 'error' && p.willRetry) {
+      if (a.run) {
+        const now = new Date().toISOString();
+        const detail = preview([p.error?.message, p.error?.additionalDetails].filter(Boolean).join(' · ') || 'Codex 正在重新连接', 800);
+        a.run.modelRetry = { count:(a.run.modelRetry?.count || 0) + 1, at:now, detail };
+        a.run.progress = {phase:'model_retry', lastEventAt:now}; a.run.updatedAt = now;
+        this.saveProgress();
+      }
+      a.armTimeout();
+      return;
+    }
     if (message.method === "turn/started") { a.turnId = p.turn?.id || p.turnId || ""; if (a.run) a.run.turnId = a.turnId; }
     if (recordEvent(a.run, message.method, p)) this.saveProgress();
     if (message.method === "item/agentMessage/delta") {

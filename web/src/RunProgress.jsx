@@ -4,7 +4,7 @@ import { api, Badge, Button, useWorkbench } from './shared';
 
 function duration(ms) { if (!Number.isFinite(ms)) return '未知'; const s = Math.max(0, Math.floor(ms/1000)); return s < 60 ? `${s} 秒` : `${Math.floor(s/60)} 分 ${s%60} 秒`; }
 function timestamp(value) { return value ? new Intl.DateTimeFormat('zh-CN',{timeZone:'Asia/Shanghai',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).format(new Date(value)) : '未记录'; }
-const phases = { connecting:'正在连接 Codex',model:'等待 Agent 下一步输出',tool:'正在等待工具返回',browser_wait:'等待另一任务释放浏览器',approval:'等待你的批准或回答',response:'Agent 正在输出',finished:'本轮已结束' };
+const phases = { connecting:'正在连接 Codex',model:'等待 Agent 下一步输出',model_retry:'等待 Codex 服务重试',tool:'正在等待工具返回',browser_wait:'等待另一任务释放浏览器',approval:'等待你的批准或回答',response:'Agent 正在输出',finished:'本轮已结束' };
 export default function RunProgress({ run, expanded = false, showLatestUpdate = true }) {
   const { connected }=useWorkbench(); const [open,setOpen]=useState(expanded),[detail,setDetail]=useState(null),[error,setError]=useState(''),[now,setNow]=useState(Date.now());
   useEffect(()=>{if(run.status!=='running')return;const timer=setInterval(()=>setNow(Date.now()),1000);return()=>clearInterval(timer);},[run.status]);
@@ -20,6 +20,7 @@ export default function RunProgress({ run, expanded = false, showLatestUpdate = 
     {run.routing&&<div className="hint"><strong>本轮执行：{run.routing.selected==='magpie'?'Magpie':'Codex'}{run.routing.model?` · ${run.routing.model}`:''}{run.routing.fallback?' → Codex':''}</strong><p>{run.routing.reason}</p>{run.routing.fallback&&<p>交接原因：{run.routing.fallback.reason}</p>}{run.routing.requests>0&&<small>Magpie 请求 {run.routing.requests} 次{run.routing.usage?.total_tokens?` · 返回用量 ${run.routing.usage.total_tokens} tokens`:''}</small>}</div>}
     <div className="run-metrics"><span><Clock3 size={14}/>总用时 {duration(elapsed)}</span>{running&&<span>最近活动 {duration(idle)} 前</span>}{!connected&&running&&<span>连接已断开，状态可能过期</span>}</div>
     {running&&<div className="run-current" role="status"><LoaderCircle size={15} className="spin"/><div><strong>{['approval','browser_wait'].includes(run.progress?.phase)?phases[run.progress.phase]:current.length?`正在执行：${current.map(s=>s.name).join('、')}`:phases[run.progress?.phase]||'执行中（旧版未记录当前步骤）'}</strong>{current.map(s=><p key={s.id}>{s.summary||s.name} · {duration(now-Date.parse(s.startedAt))}</p>)}</div></div>}
+    {run.modelRetry && <p className="progress-warning">Codex 重试 {run.modelRetry.count} 次 · {timestamp(run.modelRetry.at)} · {run.modelRetry.detail}</p>}
     {running&&idle>60000&&<p className="progress-warning"><CircleAlert size={14}/>已超过 1 分钟没有新事件；可能在等待工具或模型，不代表已经确认卡死。</p>}
     {showLatestUpdate && run.latestUpdate && <p className="run-latest">{run.latestUpdate}</p>}
     {run.verification&&<div className={run.verification.status==='incomplete'?'alert error':'hint'}><strong>{run.verification.status==='incomplete'?'核验未完成':'核验结论'}</strong><p>{run.verification.summary}</p>{run.verification.recovery&&<p>恢复依据：{run.verification.recovery}</p>}{run.retryAt&&<p>本轮安排重试：{new Date(run.retryAt).toLocaleString('zh-CN')}（当前安排以作业卡片为准）</p>}</div>}
