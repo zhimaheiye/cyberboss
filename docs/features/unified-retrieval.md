@@ -28,6 +28,10 @@
 
 画布使用 Cytoscape.js 处理绘图与手势，D3 Force 计算节点移动。邻居高亮、局部深度及历史范围分别参考 Force Graph、Logseq 和 Super Productivity。[Cytoscape.js](https://js.cytoscape.org/) · [D3 力模拟](https://d3js.org/d3-force/simulation) · [Force Graph 邻居高亮](https://github.com/vasturiano/force-graph/blob/master/example/highlight/index.html) · [Logseq 图谱](https://github.com/logseq/logseq/blob/master/src/main/frontend/components/graph.cljs) · [Super Productivity 任务归档](https://super-productivity.com/docs/explanation/task-archiving/)
 
+## 工具有效期
+
+工具详情与列表显示有效期，也可在待办的相关工具中查看。编辑时可直接指定到期日，或填写开始日与正整数时长（天、周、月、年）预览到期日。到期日当天北京时间零点起显示已到期。按月或年计算时保留同一日号，目标月份缺少该日号则取该月最后一天。清除有效期可选择「未设置」。旧条目可按需补充，Agent 可通过 `cb_toolbox` 读写，统一检索可按日期或到期状态查找。
+
 ## 打开外部笔记
 
 工具箱入口可保存 `obsidian://open?vault=...&file=...`，卡片提供「打开笔记」。对话的 Markdown 链接与裸 URI、待办卡片说明、工具详情及搜索原文也支持点击此协议。URI 参数原样保留，不重复编码。当前支持 open 动作和 vault／file／path／paneType 参数；动作由用户点击后交给系统 Obsidian 协议处理器。

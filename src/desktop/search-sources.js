@@ -2,6 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { observationKind } = require('./observations');
+const { validityLabel, units } = require('../shared/tool-validity');
 const { listTaskPages } = require('./opentodo');
 const SOURCES = ['task', 'tool', 'job', 'event', 'chat', 'note', 'decision', 'reference', 'run', 'skill', 'task-event', 'answer', 'favorite', 'breathing', 'start-guide', 'habit'];
 const hash = text => crypto.createHash('sha256').update(text).digest('hex');
@@ -45,7 +46,9 @@ class SearchSources {
       try {
         if (source === 'task') { const result = await this.tasks(); docs.push(...result.docs); warnings.push(...result.warnings); }
         if (source === 'tool') for (const t of a.toolbox.load().tools) push(source, t.id, t.title,
-          [t.description, `适用场景：${t.whenToUse}`, `限制：${t.constraints}`, `入口：${t.locator}`, `状态：${t.availability}`, ...t.tags, ...t.aliases].join('\n'), t.updatedAt, 'tools', t.archived);
+          [t.description, `适用场景：${t.whenToUse}`, `限制：${t.constraints}`, `入口：${t.locator}`, `状态：${t.availability}`,
+            ...(t.validity ? ['有效期：' + validityLabel(t.validity), ...(t.validity.mode === 'duration' ? [`${t.validity.start} 起，${t.validity.count} ${units[t.validity.unit]}`] : [])] : []),
+            ...t.tags, ...t.aliases].join('\n'), t.updatedAt, 'tools', t.archived);
         if (source === 'job') for (const j of d.jobs) push(source, j.id, j.title,
           [j.instructions, j.notificationText, j.contexts, `状态：${j.status}`, JSON.stringify(j.schedule), j.blocker?.evidence,
             d.workStates?.[j.id] && `持续进展：${JSON.stringify(d.workStates[j.id])}`].filter(Boolean).join('\n'), d.workStates?.[j.id]?.updatedAt || j.createdAt, 'jobs', j.status === 'done');

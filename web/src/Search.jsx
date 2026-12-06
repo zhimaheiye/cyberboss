@@ -3,6 +3,7 @@ import { Search, Link2, Plus } from 'lucide-react';
 import { useWorkbench, tool, Button, Dialog, Field, Form, Empty, Badge, fmt, titleOf } from './shared';
 import { LinkText } from './LocalLinks';
 import ToolEntry from './ToolEntry';
+import { validityLabel } from '../../src/shared/tool-validity';
 export const sourceNames = { task: '待办', tool: '工具', job: '托管事项', event: '时间线事件', chat: '对话与提醒', note: '笔记',
   'start-guide':'拖延速查', habit: '习惯打卡',
   decision: '决策分支', reference: '参考笔记', run: '执行摘要', skill: '任务技能', 'task-event': '任务状态记录', answer: '答案句库', favorite: '答案收藏', breathing: '呼吸记录' };
@@ -115,6 +116,7 @@ function ConnectionCard({ link, sourceRef, onRead, onReview, onRecheck }) {
     {notes.length > 0 && <small>{notes.join(' · ')}</small>}
     <p className="preserve-lines">{link.reason}</p>
     <div className="actions">
+      {link.relatedTool?.validity && <small>{validityLabel(link.relatedTool.validity)}</small>}
       {directEntry && <ToolEntry item={link.relatedTool}/>}
       {readable && <Button onClick={openRecord}>{kind === 'task' ? '打开待办' : kind === 'tool' ? '工具详情' : '查看原文'}</Button>}
       {link.status === 'suggested' && canReview && !link.stale && <Button onClick={() => onReview(link, 'confirmed')}>确认关联</Button>}

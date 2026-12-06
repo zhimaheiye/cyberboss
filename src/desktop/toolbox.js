@@ -2,6 +2,8 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { writeJson } = require('./store');
+const { toolValidity, validityLabel } = require('../shared/tool-validity');
+const withValidity = item => item.validity ? {...item, validityLabel:validityLabel(item.validity)} : item;
 const str = (value, max = 6000) => {
   if (typeof value !== 'string' || value.length > max) throw new Error('文字格式不正确或过长');
   return value.trim();
@@ -47,14 +49,15 @@ class Toolbox {
     const data = this.load();
     if (args.action === 'list') {
       const q = str(args.query || '', 2000).toLocaleLowerCase();
-      const items = data.tools.filter(t => (args.includeArchived || !t.archived) && (!args.tag || t.tags.includes(args.tag)) && (!q || JSON.stringify(t).toLocaleLowerCase().includes(q)))
+      const items = data.tools.filter(t => (args.includeArchived || !t.archived) && (!args.tag || t.tags.includes(args.tag))).map(withValidity)
+        .filter(t => !q || JSON.stringify(t).toLocaleLowerCase().includes(q))
         .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
       const offset = Math.max(0, Math.floor(Number(args.offset) || 0));
       return { items: items.slice(offset, offset + 50), nextOffset: offset + 50 < items.length ? offset + 50 : null, total: items.length,
         tags:[...new Set(data.tools.filter(t=>args.includeArchived||!t.archived).flatMap(t=>t.tags))].sort() };
     }
     if (args.action === 'get') {
-      const tool = data.tools.find(t => t.id === args.id); if (!tool) throw new Error('工具条目不存在'); return tool;
+      const tool = data.tools.find(t => t.id === args.id); if (!tool) throw new Error('工具条目不存在'); return withValidity(tool);
     }
     if (args.action === 'save') {
       const input = args.tool || {}, old = input.id ? data.tools.find(t => t.id === input.id) : null;
@@ -66,10 +69,11 @@ class Toolbox {
         title: str(merged.title || '', 200), description: str(merged.description || '', 20000), whenToUse: str(merged.whenToUse || ''),
         constraints: str(merged.constraints || ''), locator: str(merged.locator || '', 2000), tags: tags(merged.tags), aliases: tags(merged.aliases),
         availability: merged.availability || 'unknown', archived: merged.archived === true,
+        validity: toolValidity(merged.validity),
         createdAt: old?.createdAt || now, updatedAt: now, createdBy: old?.createdBy || actor, updatedBy: actor };
       if (!tool.title) throw new Error('请填写工具名称');
       if (old) data.tools[data.tools.indexOf(old)] = tool; else data.tools.push(tool);
-      this.save(data); return tool;
+      this.save(data); return withValidity(tool);
     }
     if (args.action === 'related') {
       const links = data.links.filter(l => l.fromRef === args.ref || l.toRef === args.ref);
@@ -92,7 +96,7 @@ class Toolbox {
         const otherTool = byRef.get(otherRef);
         return { ...link, fromState: from.state, toState: to.state, relatedTitle: endpoints.get(otherRef).title,
           ...(otherTool ? { relatedTool: { id: otherTool.id, title: otherTool.title, locator: otherTool.locator,
-            archived: otherTool.archived, availability: otherTool.availability } } : {}),
+            archived: otherTool.archived, availability: otherTool.availability, validity:otherTool.validity } } : {}),
           ...(from.error ? { fromError: from.error } : {}), ...(to.error ? { toError: to.error } : {}),
           stale: !!(from.hash && to.hash && (from.hash !== link.fromHash || to.hash !== link.toHash)),
           sourceMissing: from.state === 'missing' || to.state === 'missing' };

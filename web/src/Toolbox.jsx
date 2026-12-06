@@ -4,13 +4,24 @@ import { useWorkbench, tool, Button, Dialog, Form, Field, Empty, Badge } from '.
 import { Connections } from './Search';
 import { LinkText } from './LocalLinks';
 import ToolEntry from './ToolEntry';
+import { toolValidity, validityLabel, units } from '../../src/shared/tool-validity';
 const availability = { unknown: '尚未确认', available: '可用', limited: '有限制', unavailable: '不可用' };
 export function ToolEditor({ item, close, onSaved }) {
   const {toast,refresh}=useWorkbench();
+  const [mode,setMode]=useState(item.validity?.mode || '');
+  const [start,setStart]=useState(item.validity?.start || '');
+  const [expiry,setExpiry]=useState(item.validity?.expiresOn || '');
+  const [count,setCount]=useState(String(item.validity?.count || 1));
+  const [unit,setUnit]=useState(item.validity?.unit || 'month');
+  const rule = mode === 'fixed' ? {mode, expiresOn:expiry} : mode === 'duration' ? {mode,start,count:Number(count),unit} : null;
+  let preview;
+  if (mode === 'duration' && start && count) {
+    try { preview = '到期日：' + toolValidity(rule).expiresOn; } catch (error) { preview = error.message; }
+  }
   return <Dialog title={item.id?'编辑工具':'添加工具'} onClose={close} wide><Form onSave={async fields=>{
     const saved = await tool('cb_toolbox',{action:'save',tool:{...item,title:fields.get('title'),description:fields.get('description'),
       whenToUse:fields.get('whenToUse'),constraints:fields.get('constraints'),locator:fields.get('locator'),
-      tags:fields.get('tags'),aliases:fields.get('aliases'),availability:fields.get('availability'),archived:item.archived||false}});
+      tags:fields.get('tags'),aliases:fields.get('aliases'),availability:fields.get('availability'),archived:item.archived||false,validity:toolValidity(rule)}});
     close();onSaved?.(saved);await refresh();toast('工具已保存');
   }}>
     <Field label="工具名称" name="title" defaultValue={item.title||''} required maxLength={200}/>
@@ -20,6 +31,17 @@ export function ToolEditor({ item, close, onSaved }) {
     <Field label="入口、路径或调用方式" name="locator" defaultValue={item.locator||''} maxLength={2000}/>
     <div className="field-pair"><Field label="标签（逗号分隔）" name="tags" defaultValue={(item.tags||[]).join('，')}/><Field label="别名" name="aliases" defaultValue={(item.aliases||[]).join('，')}/></div>
     <Field label="可用状态"><select name="availability" defaultValue={item.availability||'unknown'}>{Object.entries(availability).map(([id,label])=><option key={id} value={id}>{label}</option>)}</select></Field>
+    <Field label="有效期"><select value={mode} onChange={e=>setMode(e.target.value)}>
+      <option value="">未设置</option><option value="fixed">指定到期日</option><option value="duration">按开始日期和时长计算</option>
+    </select></Field>
+    {mode === 'fixed' && <Field label="到期日"><input type="date" required value={expiry} onChange={e=>setExpiry(e.target.value)}/></Field>}
+    {mode === 'duration' && <>
+      <Field label="开始日期"><input type="date" required value={start} onChange={e=>setStart(e.target.value)}/></Field>
+      <div className="field-pair"><Field label="时长"><input type="number" min="1" step="1" required value={count} onChange={e=>setCount(e.target.value)}/></Field>
+        <Field label="单位"><select value={unit} onChange={e=>setUnit(e.target.value)}>{Object.entries(units).map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></Field></div>
+      {preview && <output aria-live="polite">{preview}</output>}
+    </>}
+    {mode && <small>到期日当天起显示为已到期，按北京时间计算。</small>}
   </Form></Dialog>;
 }
 export function ToolDetails({item, close, onSaved, originTask, onReturnToTask, onLeave = close}) {
@@ -37,6 +59,8 @@ export function ToolDetails({item, close, onSaved, originTask, onReturnToTask, o
     {originTask && onReturnToTask && <Button className="text-button tool-return" onClick={onReturnToTask}><ArrowLeft size={14}/>返回待办「{originTask.title}」</Button>}
     <div className="tool-detail-meta"><Badge>{item.archived ? '已归档' : availability[item.availability]}</Badge>
       {item.tags.map(tag=><span key={tag} className="collection-tag">{tag}</span>)}</div>
+    {item.validity && <p><strong>有效期</strong>　{validityLabel(item.validity)}
+      {item.validity.mode === 'duration' && <small>（{item.validity.start} 起，{item.validity.count} {units[item.validity.unit]}）</small>}</p>}
     <div className="actions tool-use-actions"><ToolEntry item={item}/><Button onClick={discuss}>{originTask ? '和 Agent 讨论这项待办' : '用这个工具聊聊'}</Button></div>
     {item.description && <p className="source-text"><LinkText text={item.description}/></p>}
     {[['适用场景',item.whenToUse],['限制与前提',item.constraints]].filter(([,value])=>value).map(([label,value])=><div key={label}><h3>{label}</h3><p className="source-text"><LinkText text={value}/></p></div>)}
@@ -93,6 +117,7 @@ export default function Toolbox() {
         {item.tags.length>0 && <div className="collection-tags">{item.tags.map(t=><span key={t} className="collection-tag">{t}</span>)}</div>}
       </div>
       <div className="collection-aside"><span className="availability-label" data-state={item.archived?'archived':item.availability}>{item.archived?'已归档':availability[item.availability]}</span>
+        {item.validity && <small>{validityLabel(item.validity)}</small>}
         <ToolEntry item={item}/>
       </div>
     </li>)}</ul>}
