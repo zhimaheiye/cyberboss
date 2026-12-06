@@ -1,6 +1,7 @@
 import React from 'react';
 import { ArrowUpRight, Bell, Check, CircleAlert, Compass, MessagesSquare, Workflow } from 'lucide-react';
 import ReminderActions from './ReminderActions';
+import StudyLauncher from './StudyLauncher';
 import { useWorkbench, Button, Badge, Empty, fmt, localDate, titleOf } from './shared';
 import { completionLabel, useTaskCompletion } from './taskCompletion';
 
@@ -26,6 +27,7 @@ export default function Overview() {
     )}</div>
     <div className="overview-columns">
       <div className="overview-stack">
+        <StudyLauncher/>
         <section className="panel">
           <div className="section-heading"><h2>近期待办</h2><Button className="text-button" onClick={() => go('tasks')}>全部待办<ArrowUpRight size={14}/></Button></div>
           {taskError && <p className="alert error">{taskError}</p>}

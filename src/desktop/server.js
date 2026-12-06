@@ -63,6 +63,8 @@ async function startDesktop(config) {
           req.on("close", () => { clearInterval(heartbeat); clients.delete(res); }); return;
         }
         if (req.method === "GET" && url.pathname === "/api/state") return json(res, 200, app.view());
+        if (req.method === 'GET' && url.pathname === '/api/study-launcher' && !auth)
+          return json(res, 200, await require('./study-launcher').studyLauncher(dir, 'read'));
         if (req.method === "GET" && url.pathname === "/api/graph") return json(res, 200, await readRelationshipGraph(app));
         if (req.method === 'GET' && url.pathname === '/api/retrieval') return json(res, 200, app.retrieval.view());
         if (req.method === 'GET' && url.pathname === '/api/magpie') { if (auth) throw new Error('模型连接配置请在设置页读取'); return json(res, 200, app.magpie.view()); }
@@ -98,6 +100,11 @@ async function startDesktop(config) {
         const body = await readBody(req, url.pathname === "/api/chat" ? CHAT_BODY_LIMIT : undefined);
         let result;
         switch (url.pathname) {
+          case '/api/study-launcher': {
+            if (auth || req.headers.origin !== origin) throw new Error('请在本机工作台点击学习启动器');
+            if (!['pick','save','open'].includes(body.action)) throw new Error('学习启动操作无效');
+            return json(res, 200, await require('./study-launcher').studyLauncher(dir,body.action,body));
+          }
           case '/api/habits/save':
           case '/api/habits/checkin':
             if (auth) throw new Error('请在打卡专区记录自己的习惯');
