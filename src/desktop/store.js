@@ -9,6 +9,33 @@ function writeJson(file, value) {
   fs.renameSync(temp, file);
 }
 
+function createNote(dir, name, text) {
+  const stem = Array.from(name.slice(0, -3));
+  for (let number = 1; ; number++) {
+    const suffix = number === 1 ? '' : ` (${number})`;
+    const candidate = stem.slice(0, 120 - suffix.length).join('') + suffix + '.md';
+    const file = path.join(dir, candidate);
+    let fd;
+    try {
+      fd = fs.openSync(file, 'wx', 0o600);
+    } catch (error) {
+      if (error.code === 'EEXIST') continue;
+      throw error;
+    }
+    try {
+      try {
+        fs.writeFileSync(fd, text, 'utf8');
+      } finally {
+        fs.closeSync(fd);
+      }
+    } catch (error) {
+      fs.rmSync(file, {force:true});
+      throw error;
+    }
+    return candidate;
+  }
+}
+
 function finishUserStoppedRun(run, job) {
   run.status = 'cancelled';
   run.finishedAt = new Date().toISOString();
@@ -93,9 +120,14 @@ class DesktopStore {
       this.noteRevision++;
       return { name, trashed:true };
     }
-    if (args.action !== "write") throw new Error("未知记忆操作");
+    if (args.action !== "write" && args.action !== "create") throw new Error("未知记忆操作");
     const text = String(args.text || "");
     if (text.length > 200000) throw new Error("单份记忆最多 20 万字");
+    if (args.action === 'create') {
+      const savedName = createNote(dir, name, text);
+      this.noteRevision++;
+      return { name:savedName, saved:true };
+    }
     const exists = fs.existsSync(file);
     if (exists && args.expectedText !== fs.readFileSync(file, "utf8")) throw new Error("记忆已存在或已变化，请重新读取再保存");
     const temp = `${file}.${crypto.randomUUID()}.tmp`;

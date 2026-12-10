@@ -150,6 +150,11 @@
 .collection-more { justify-self: center; font-size: 13px; }
 .note-reading-actions { margin-bottom: 14px; }
 .note-reading-body { padding-block: 8px 18px; }
+.reflection-reading { display: grid; gap: 18px; overflow-wrap: anywhere; }
+.reflection-reading time { color: var(--muted); font-size: 13px; }
+.reflection-reading section { border-top: 1px solid var(--line); padding-top: 16px; }
+.reflection-reading h4 { margin: 12px 0 4px; font-size: 14px; }
+.reflection-reading p { white-space: pre-wrap; line-height: 1.8; }
 
 .tasks-view .task-composer {
   margin: 0;
