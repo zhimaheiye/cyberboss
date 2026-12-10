@@ -4,7 +4,7 @@ const crypto = require('crypto');
 const { observationKind } = require('./observations');
 const { validityLabel, units } = require('../shared/tool-validity');
 const { listTaskPages } = require('./opentodo');
-const SOURCES = ['task', 'tool', 'job', 'event', 'chat', 'note', 'decision', 'reference', 'run', 'skill', 'task-event', 'answer', 'favorite', 'breathing', 'start-guide', 'habit'];
+const SOURCES = ['task', 'tool', 'job', 'event', 'chat', 'note', 'decision', 'decision-matrix', 'reference', 'run', 'skill', 'task-event', 'answer', 'favorite', 'breathing', 'start-guide', 'habit'];
 const hash = text => crypto.createHash('sha256').update(text).digest('hex');
 const sourceRef = (source, id) => `${source}:${encodeURIComponent(String(id))}`;
 function document(source, id, title, text, date, page, archived = false) {
@@ -75,6 +75,19 @@ class SearchSources {
         }
         if (source === 'decision') for (const s of a.decisionGuide.read().scenarios) push(source, s.id, s.title,
           [s.description, ...s.nodes.map(n => [n.id, n.text, n.detail, ...(n.options || []).map(o => `${o.label} → ${o.next}`)].filter(Boolean).join('\n'))].join('\n\n'), null, 'decisions');
+        if (source === 'decision-matrix') for (const matrix of a.decisionMatrices.view().items) {
+          const labels = matrix.options.map((option, i) => option.label.trim() || '选项 ' + String.fromCharCode(65 + i));
+          const lines = ['选项：' + labels.join('、')];
+          for (const [index, criterion] of matrix.criteria.entries()) {
+            const angle = criterion.label.trim() || '角度 ' + String.fromCharCode(65 + index);
+            const values = matrix.options.map((option, i) => {
+              const score = matrix.scores[criterion.id]?.[option.id];
+              return labels[i] + '：' + (Number.isInteger(score) ? score + ' 分' : '未评分');
+            });
+            lines.push(`${angle}（权重：${criterion.weight ?? '未填'}）\n${values.join('；')}`);
+          }
+          push(source, matrix.id, matrix.title.trim() || '未命名评分表', lines.join('\n\n'), matrix.updatedAt, 'decisions');
+        }
         if (source === 'reference') for (const r of a.decisionGuide.references()) push(source, r.name, r.title, a.decisionGuide.reference(r.name).text, null, 'decisions');
         if (source === 'start-guide') {
           const {reasons, stats} = a.procrastination.view();

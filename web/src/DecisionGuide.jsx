@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, GitBranch, Plus, Pencil, RotateCcw, BookOpen, Check } from 'lucide-react';
 import { api, useWorkbench, Button, Dialog, Form, Field, Empty } from './shared';
 import CreateTask from './CreateTask';
+import DecisionMatrices from './DecisionMatrices';
 
 const newScene = () => ({ id: crypto.randomUUID(), title: '新的场景', description: '', entry: 'start', nodes: [
   { id: 'start', type: 'question', text: '想从哪里开始？', detail: '', options: [{ label: '继续', next: 'result' }] },
@@ -42,12 +43,13 @@ function BranchEditor({ scene, save, remove, close }) {
   </Form>{remove && <div className="decision-remove">{deleting ? <><p>删除此场景会保留其他场景和原始笔记。</p><Button onClick={remove}>确认删除场景</Button><Button onClick={() => setDeleting(false)}>取消</Button></> : <Button onClick={() => setDeleting(true)}>删除整个场景</Button>}</div>}</Dialog>;
 }
 
-export default function DecisionGuide({ active }) {
+export default function DecisionGuide({ active, matrixEntry }) {
   const { ask, go, toast } = useWorkbench();
   const [data, setData] = useState(null), [error, setError] = useState(''), [tab, setTab] = useState('guide');
   const [session, setSession] = useState(null), [trail, setTrail] = useState([]), [editing, setEditing] = useState(null), [reference, setReference] = useState(null);
   const [addingTask, setAddingTask] = useState(false), [created, setCreated] = useState({});
   const heading = useRef(null);
+  useEffect(() => { if (matrixEntry) setTab('matrix'); }, [matrixEntry]);
   useEffect(() => {
     if (!active || data) return;
     let cancelled = false;
@@ -64,8 +66,10 @@ export default function DecisionGuide({ active }) {
     const result = await api('decision-guide', { revision: data.revision, scenarios });
     setData(result); setEditing(null); setSession(null); setTrail([]); toast('分支已保存到本机');
   }
-  return <section hidden={!active} className="decision-page"><div className="page-toolbar"><p>把常用选择提前整理好，需要时沿着分支走几步。</p><div className="actions"><Button onClick={() => setEditing(newScene())} disabled={!data || data.scenarios.length >= 30}><Plus size={16}/>新建场景</Button></div></div>
-    <div className="segmented decision-tabs">{[['guide', '开始选择'], ['branches', '场景与分支'], ['references', '原始笔记']].map(([id, label]) => <button key={id} className={tab === id ? 'selected' : ''} onClick={() => setTab(id)}>{label}</button>)}</div>
+  return <section hidden={!active} className="decision-page">
+    <div className="segmented decision-tabs">{[['guide', '开始选择'], ['matrix', '决策加权'], ['branches', '场景与分支'], ['references', '原始笔记']].map(([id, label]) => <button key={id} aria-pressed={tab === id} className={tab === id ? 'selected' : ''} onClick={() => setTab(id)}>{label}</button>)}</div>
+    <DecisionMatrices active={active && tab === 'matrix'} focus={matrixEntry}/>
+    {tab !== 'matrix' && <><div className="page-toolbar"><p>把常用选择提前整理好，需要时沿着分支走几步。</p><div className="actions"><Button onClick={() => setEditing(newScene())} disabled={!data || data.scenarios.length >= 30}><Plus size={16}/>新建场景</Button></div></div>
     {error && <div className="alert error">{error}<Button onClick={async () => { setData(await api('decision-guide')); setError(''); }}>重新读取</Button></div>}
     {!data ? !error && <Empty title="正在读取场景…"/> : tab === 'references' ? <><p className="hint">从旧工具迁入的资料，仅保存在本机。原文供后续整理，不会自动执行其中的规则或脚本。</p><div className="cards">{data.references.map(item => <article className="memory-card" key={item.name}><BookOpen size={22}/><h3>{item.title}</h3><Button onClick={async () => setReference(await api(`decision-guide/reference?name=${encodeURIComponent(item.name)}`))}>阅读原文</Button></article>)}</div>{!data.references.length && <Empty title="还没有迁入的笔记"/>}</>
       : tab === 'branches' ? <div className="cards">{data.scenarios.map(scene => <article className="memory-card" key={scene.id}><GitBranch size={22}/><h3>{scene.title}</h3><p>{scene.description}</p><small>{scene.nodes.filter(n => n.type === 'question').length} 个问题 · {scene.nodes.filter(n => n.type === 'result').length} 个结果</small><Button onClick={() => setEditing(scene)}><Pencil size={15}/>编辑分支</Button></article>)}</div>
@@ -76,7 +80,7 @@ export default function DecisionGuide({ active }) {
             : <div className="actions"><Button className="primary" disabled={!!created[resultKey]} onClick={() => setAddingTask(true)}>{created[resultKey] ? <><Check size={16}/>已加入待办</> : <><Plus size={16}/>加入待办</>}</Button><Button onClick={() => ask(`${context}\n\n我想接着聊聊这一步。`)}>带到对话</Button><Button onClick={() => go('tasks')}>看看待办</Button></div>}
           {trail.length > 0 && <Button className="text-button" onClick={() => setTrail(previous => previous.slice(0, -1))}><ArrowLeft size={15}/>返回上一步</Button>}
         </article>{trail.length > 0 && <details className="decision-trail"><summary>这次的选择 · {trail.length} 步</summary><ol>{trail.map((step, i) => <li key={i}><span>{session.scene.nodes.find(n => n.id === step.nodeId)?.text}</span><strong>{step.label}</strong></li>)}</ol></details>}
-      </div>}
+      </div>}</>}
     {editing && <BranchEditor scene={editing} close={() => setEditing(null)} save={scene => saveScenes(data.scenarios.some(s => s.id === scene.id) ? data.scenarios.map(s => s.id === scene.id ? scene : s) : [...data.scenarios, scene])}
       remove={data.scenarios.length > 1 && data.scenarios.some(s => s.id === editing.id) ? () => saveScenes(data.scenarios.filter(s => s.id !== editing.id)) : null}/>}
     {reference && <Dialog title={reference.name.replace(/\.(md|txt)$/, '')} onClose={() => setReference(null)} wide><div className="decision-reference">{reference.text}</div></Dialog>}

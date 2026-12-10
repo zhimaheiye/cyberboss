@@ -3,7 +3,7 @@ const path = require('path');
 const { writeJson } = require('./store');
 const { SearchSources, SOURCES, hash } = require('./search-sources');
 const defaults = () => ({ version: 1, enabled: false, endpoint: '', model: '', apiKey: '', dimensions: null,
-  chunkSize: 1600, batchSize: 8, autoIndex: true, sources: SOURCES.filter(source => source !== 'habit') });
+  chunkSize: 1600, batchSize: 8, autoIndex: true, sources: SOURCES.filter(source => !['habit', 'decision-matrix'].includes(source)) });
 const signature = c => hash(JSON.stringify([c.endpoint, c.model, c.dimensions, c.chunkSize]));
 function tokens(query) {
   const q = query.normalize('NFKC').toLocaleLowerCase(), result = [q];

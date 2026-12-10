@@ -55,6 +55,7 @@ function App() {
   const [selectedJob,setSelectedJob]=useState(null);
   const [guideEntry,setGuideEntry]=useState(null);
   const [habitEntry,setHabitEntry]=useState(null);
+  const [matrixEntry,setMatrixEntry]=useState(null);
   const [editingJob,editJob]=useState(null),[ackJob,acknowledgeJob]=useState(null);
   const [editingNote,setEditingNote]=useState(null),[sourceView,setSourceView]=useState(null),[selectedRun,setSelectedRun]=useState(null);
   const [searchState,setSearchState]=useState(null);
@@ -178,6 +179,12 @@ function App() {
     if(doc.source==='chat') return openMessage(doc.id);
     if(doc.source==='note') return openNote(doc.id);
     if(doc.source==='habit') return go('habits',doc.id);
+    if(doc.source==='decision-matrix'){
+      const {items}=await api('decision-matrices');
+      const matrix=items.find(item=>item.id===doc.id);
+      if(!matrix)throw new Error('找不到这张已保存的评分表');
+      setMatrixEntry(matrix);go('decisions');return;
+    }
     if(doc.source==='tool')return openTool(doc.id);
     if(doc.source==='run'){setSelectedRun(await api(`run?id=${encodeURIComponent(doc.id)}`));return;}
     go(doc.page);setSourceView(doc.ref);
@@ -261,7 +268,7 @@ function App() {
       </div>}
       {state.agent.approvals.length>0&&page!=='chat'&&<div className="global-alert" role="status"><CircleAlert size={18}/><span>有 {state.agent.approvals.length} 项请求等待你处理</span><Button onClick={()=>go('chat')}>查看并处理</Button></div>}
       <Chat active={page==='chat'}/>
-      <div className={`page-content page-${page}`} hidden={page==='chat'}><Procrastination key={guideEntry?.key||'general'} entry={guideEntry} active={page==='start-guide'} startBreathing={startBreathing}/><DecisionGuide active={page==='decisions'}/>{page==='overview'&&<Overview/>}{page==='tasks'&&<Tasks/>}{page==='tools'&&<Toolbox/>}{page==='memory'&&<Memory/>}
+      <div className={`page-content page-${page}`} hidden={page==='chat'}><Procrastination key={guideEntry?.key||'general'} entry={guideEntry} active={page==='start-guide'} startBreathing={startBreathing}/><DecisionGuide active={page==='decisions'} matrixEntry={matrixEntry}/>{page==='overview'&&<Overview/>}{page==='tasks'&&<Tasks/>}{page==='tools'&&<Toolbox/>}{page==='memory'&&<Memory/>}
         {page==='habits'&&<Habits entry={habitEntry} onCloseEntry={closeHabitEntry}/>}
         <RelationshipGraph active={page==='graph'} entry={graphEntry} obscured={!!(records.length || inbox || historyMessage || editingNote || searching || breathing || mobile)}/>
         {page==='jobs'&&<Jobs/>}{page==='timeline'&&<Timeline/>}{page==='answer-book'&&<AnswerBook/>}{page==='settings'&&<Settings/>}</div>

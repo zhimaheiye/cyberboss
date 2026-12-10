@@ -9,6 +9,7 @@ const { readRunHistory } = require("./run-history");
 const { readRelationshipGraph } = require("./relationship-graph");
 const { inboxPage } = require("./inbox");
 const { HabitConflict } = require('./habits');
+const { DecisionMatrixConflict } = require('./decision-matrices');
 
 async function startDesktop(config) {
   // rrule's floating wall-clock dates are evaluated from a stable UTC host zone.
@@ -77,6 +78,7 @@ async function startDesktop(config) {
         if (req.method === 'GET' && url.pathname === '/api/habits/period') return json(res, 200,
           app.habits.period(url.searchParams.get('id'), url.searchParams.get('date')));
         if (req.method === 'GET' && url.pathname === '/api/decision-guide') return json(res, 200, app.decisionGuide.view());
+        if (req.method === 'GET' && url.pathname === '/api/decision-matrices') return json(res, 200, app.decisionMatrices.view());
         if (req.method === 'GET' && url.pathname === '/api/procrastination') return json(res, 200, app.procrastination.view());
         if (req.method === 'GET' && url.pathname === '/api/decision-guide/reference') return json(res, 200, app.decisionGuide.reference(url.searchParams.get('name')));
         if (req.method === "GET" && url.pathname === "/api/breathing/reminders") return json(res, 200, app.breathing.reminders());
@@ -93,6 +95,7 @@ async function startDesktop(config) {
         if (req.method === "GET" && url.pathname === "/api/inbox") return json(res, 200,
           inboxPage(app.store.data.messages, url.searchParams.get("before"), url.searchParams.get("unread") === "1"));
         if (req.method === "GET" && url.pathname === "/api/message") return json(res, 200, app.store.data.messages.find(m => m.id === url.searchParams.get("id")) || null);
+        if (req.method === "GET" && url.pathname === "/api/decision-analysis") return json(res, 200, app.decisionAnalysis(url.searchParams.get("matrixId")));
         if (req.method === "GET" && url.pathname === "/api/tools") return json(res, 200, app.tools.listTools());
         if (req.method === "GET" && url.pathname === "/api/task-history") return json(res, 200, app.taskHistory.list({
           taskId: url.searchParams.get('taskId'), before: url.searchParams.get('before'), limit: url.searchParams.get('limit') || 100 }));
@@ -181,7 +184,8 @@ async function startDesktop(config) {
             break;
           case "/api/answer-book": return json(res, 200, await app.answerBook.update(body));
           case '/api/decision-guide': return json(res, 200, app.decisionGuide.save(body));
-          case "/api/chat": result = app.chat(body.text, body.images, body.requestId); break;
+          case '/api/decision-matrices': return json(res, 200, app.decisionMatrices.save(body));
+          case "/api/chat": result = app.chat(body.text, body.images, body.requestId, body.decisionMatrixId); break;
           case "/api/maintenance":
             if (["check", "prepare_browser"].includes(body.action) && (app.agent.active || app.browser.owner)) throw new Error("Agent 正在执行任务；请让它在任务中自行维护，或等本轮结束后手动操作");
             if (body.action === "set_policy") result = app.maintenance.setPolicy(body.enabled);
@@ -265,13 +269,15 @@ async function startDesktop(config) {
         "/style.css": ["style.css", "text/css; charset=utf-8"], "/sw.js": ["sw.js", "text/javascript; charset=utf-8"],
         "/views.css": ["views.css", "text/css; charset=utf-8"], "/graph.css": ["graph.css", "text/css; charset=utf-8"],
         "/habits.css": ["habits.css", "text/css; charset=utf-8"],
+        "/decision-matrix.css": ["decision-matrix.css", "text/css; charset=utf-8"],
         "/manifest.webmanifest": ["manifest.webmanifest", "application/manifest+json"], "/icon.svg": ["icon.svg", "image/svg+xml"] };
       const asset = assets[url.pathname];
       if (!asset || req.method !== "GET") return json(res, 404, { error: "页面不存在" });
       if (url.pathname === "/") res.setHeader("Set-Cookie", `cyberboss_desktop=${app.store.data.apiToken}; Path=/; HttpOnly; SameSite=Strict`);
       res.setHeader("Content-Type", asset[1]); res.end(fs.readFileSync(path.join(publicDir, asset[0])));
     } catch (error) {
-      if (!res.headersSent) json(res, error instanceof HabitConflict ? 409 : 400, { error: error.message }); else res.end();
+      const conflict = error instanceof HabitConflict || error instanceof DecisionMatrixConflict;
+      if (!res.headersSent) json(res, conflict ? 409 : 400, { error: error.message }); else res.end();
     }
   });
   await new Promise((resolve, reject) => { server.once("error", reject); server.listen(port, "127.0.0.1", resolve); });

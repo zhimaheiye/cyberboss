@@ -19,6 +19,7 @@ const { Breathing } = require("./breathing");
 const { AnswerBook } = require("./answer-book");
 const { Habits } = require('./habits');
 const { DecisionGuide } = require('./decision-guide');
+const { DecisionMatrices } = require('./decision-matrices');
 const { Procrastination } = require('./procrastination');
 const { Toolbox } = require('./toolbox');
 const { Retrieval } = require('./retrieval');
@@ -45,6 +46,7 @@ class DesktopApp {
     this.answerBook = new AnswerBook(dir);
     this.habits = new Habits(dir);
     this.decisionGuide = new DecisionGuide(dir);
+    this.decisionMatrices = new DecisionMatrices(dir);
     this.procrastination = new Procrastination(this);
     this.toolbox = new Toolbox(this.store);
     this.retrieval = new Retrieval(this, changed);
@@ -98,8 +100,30 @@ class DesktopApp {
     this.changed();
     return true;
   }
-  chat(text = "", images = [], requestId) {
+  decisionAnalysis(matrixId) {
+    if (typeof matrixId !== 'string' || !/^[A-Za-z0-9_-]{1,80}$/.test(matrixId)) throw new Error('评分表 ID 无效');
+    const { messages, runs } = this.store.data;
+    const request = messages.findLast(m => m.role === 'user' && m.decisionMatrixId === matrixId);
+    if (!request) return null;
+    const result = { requestId: request.id, prompt: request.text };
+    const reply = messages.findLast(m => m.replyTo === request.id && m.role === 'assistant');
+    if (reply) return { ...result, status: 'completed', text: reply.text, messageId: reply.id };
+    const run = runs.findLast(r => r.queueId === request.id);
+    if (run) {
+      // The run can finish model output while its history is still being saved.
+      if (run.status === 'running' || run.status === 'completed' && this.lanes.has(false)) return { ...result, status: 'running' };
+      return { ...result, status: run.status === 'cancelled' ? 'cancelled' : 'failed',
+        error: run.error || run.note || '本次分析未留下完整回复。' };
+    }
+    if (this.queue.peekForAccount('desktop').some(entry => entry.id === request.id)) return { ...result, status: 'queued' };
+    return { ...result, status: 'failed', error: '未找到本次分析的排队或执行记录。' };
+  }
+  chat(text = "", images = [], requestId, decisionMatrixId) {
     if (requestId && !/^[a-f0-9-]{36}$/i.test(requestId)) throw new Error("消息请求 ID 无效");
+    if (decisionMatrixId !== undefined) {
+      const analysis = this.decisionAnalysis(decisionMatrixId);
+      if (analysis?.status === 'queued' || analysis?.status === 'running') return { queued: true, id: analysis.requestId };
+    }
     if (requestId && this.store.data.messages.some(m => m.id === requestId && m.role === "user")) return { queued: true, id: requestId };
     if (typeof text !== "string" || text.length > 50000) throw new Error("文字最多 5 万字");
     text = text.trim();
@@ -110,6 +134,7 @@ class DesktopApp {
     try {
       record = this.store.add("messages", {
         id, role: "user", text, kind: "chat", topicId: this.store.data.chatTopicId || null,
+        ...(decisionMatrixId ? { decisionMatrixId } : {}),
         ...(attachments.length ? { images: attachments } : {}),
       });
       this.enqueue(text, { background: false, id });
@@ -318,7 +343,7 @@ class DesktopApp {
             run.notificationDecision.outcome = 'suppressed';
             run.notificationDecision.suppression = !allowed ? '提醒冷却间隔内' : '任务状态、静默或有效窗口限制';
           }
-        } else this.store.add("messages", { role: "assistant", text: reply, kind: "chat", topicId: this.store.data.chatTopicId || null, unread: false });
+        } else this.store.add("messages", { role: "assistant", text: reply, kind: "chat", replyTo: entry.id, topicId: this.store.data.chatTopicId || null, unread: false });
         if (job) { job.lastRunAt = run.finishedAt; job.lastError = job.status === 'blocked' ? job.blocker?.evidence || job.lastError : run.status === 'incomplete' ? run.note : ""; }
       } catch (error) {
         if (input.jobId) job = this.jobs.list().find(j => j.id === input.jobId);

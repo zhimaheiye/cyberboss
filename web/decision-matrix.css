@@ -1,0 +1,43 @@
+.matrix-fields { gap: 14px; min-width: 0; }
+.matrix-setup { display: grid; grid-template-columns: minmax(0, 1fr) 7.5rem; gap: 14px; }
+.matrix-setup .field { margin: 0; }
+.matrix-hint, .matrix-controls span { color: var(--muted); font-size: 13px; }
+.matrix-scroll {
+  max-width: 100%;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.matrix-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 14px; }
+.matrix-table th, .matrix-table td {
+  min-width: 8rem;
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--line);
+  vertical-align: middle;
+  text-align: left;
+}
+.matrix-table thead th { background: var(--canvas); }
+.matrix-table th:first-child { min-width: 11rem; }
+.matrix-table :is(th, td):nth-child(2) { min-width: 5.5rem; }
+.matrix-table tbody th { background: var(--surface); }
+.matrix-table :is(input, select) { font-size: 14px; padding: 6px 8px; font-weight: normal; }
+.matrix-table select, .matrix-table .matrix-weight { width: 5em; font-variant-numeric: tabular-nums; }
+.matrix-weight[aria-invalid="true"] { border-color: #ae533b; }
+.matrix-weight + small { display: block; color: #93432f; }
+.matrix-analysis { display: grid; gap: 12px; }
+.matrix-name { display: flex; gap: 3px; align-items: center; }
+.matrix-name input { min-width: 5em; }
+.matrix-table .matrix-remove { width: 24px; height: 30px; padding: 2px; }
+.matrix-table tfoot :is(td, th) { background: var(--canvas); border: 0; }
+.matrix-table tfoot strong { font-size: 20px; font-variant-numeric: tabular-nums; }
+.matrix-table tfoot small { display: block; color: var(--muted); font-weight: normal; }
+.matrix-table tfoot .matrix-leading { color: var(--accent); background: var(--soft); }
+.matrix-controls { display: flex; gap: 10px 16px; flex-wrap: wrap; align-items: center; }
+@media (min-width: 650px) {
+  .matrix-table tr > th:first-child { position: sticky; left: 0; z-index: 1; }
+}
+@media (max-width: 600px) {
+  .matrix-table :is(th, td) { padding: 7px; }
+  .matrix-table th:first-child { min-width: 8.5rem; }
+  .matrix-setup { grid-template-columns: minmax(0, 1fr) 6rem; gap: 8px; }
+}
