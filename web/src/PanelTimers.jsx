@@ -2,6 +2,7 @@ import React, { useRef, useState } from 'react';
 import { BatteryCharging, Pencil, Timer, X } from 'lucide-react';
 import { api, Button, Dialog, Field, Form, useWorkbench } from './shared';
 import { clockNow, dateTime, minute, recoveryAt, remaining, spendRecovery, timestamp, when } from './panel-time';
+import TimerPriorityList from './TimerPriorityList';
 
 function CountdownFields({ item }) {
   const [relative, setRelative] = useState(!item.end);
@@ -156,17 +157,18 @@ function Recovery({ item, now, edit, deadlines }) {
 }
 
 export function PanelTimers({ items, now, edit }) {
-  const meters = items.filter(item => item.kind === 'recovery');
+  const cards = items.filter(item => item.kind === 'recovery' || item.end > now);
   const timers = items.filter(item => item.kind === 'countdown').sort((a, b) => a.end - b.end);
   const active = timers.filter(item => item.end > now);
   const expired = timers.filter(item => item.end <= now);
   return <aside className="panel-timers" aria-label="持续关注">
-    <h3>持续关注</h3>
-    {active.map(item => <button key={item.id} className="panel-countdown" onClick={() => edit(item)}>
-      <Timer size={16}/><span>{item.title}<small>{when(item.end, now, true)} 结束</small></span>
-      <strong>{remaining(item.end - now)}</strong>
-    </button>)}
-    {meters.map(item => <Recovery key={item.id} item={item} now={now} edit={edit} deadlines={active}/>)}
+    <TimerPriorityList items={cards}>{item => item.kind === 'recovery'
+      ? <Recovery item={item} now={now} edit={edit} deadlines={active}/>
+      : <button className="panel-countdown" onClick={() => edit(item)}>
+          <Timer size={16}/><span>{item.title}<small>{when(item.end, now, true)} 结束</small></span>
+          <strong>{remaining(item.end - now)}</strong>
+        </button>}
+    </TimerPriorityList>
     {expired.length > 0 && <details><summary>已结束的倒计时 · {expired.length}</summary>
       {expired.reverse().map(item => <button key={item.id} className="panel-countdown" onClick={() => edit(item)}>
         <Pencil size={14}/><span>{item.title}</span><small>{when(item.end, now)}</small>

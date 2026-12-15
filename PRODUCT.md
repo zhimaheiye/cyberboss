@@ -18,7 +18,7 @@
 | 能力 | 当前范围 |
 | --- | --- |
 | 清单革命 | 各页可打开浮窗，逐步勾选可复用清单。支持粘贴 Markdown、AI 整理步骤、收起续做和从头开始。见[清单革命](docs/features/checklists.md) |
-| 控制面板 | 「今天」顶部按天查看待办与提醒，可手填或口述给 AI，一次设置日程、倒计时和定时恢复。见[控制面板](docs/features/daily-workflows.md#控制面板) |
+| 控制面板 | 「今天」顶部按天查看待办与提醒，可手填或口述给 AI，一次设置日程、倒计时和定时恢复。「持续关注」支持拖动卡片或让 AI 调整顺序。见[控制面板](docs/features/daily-workflows.md#控制面板) |
 | 对话 | React / assistant-ui、文字和图片、排队发送、新话题、消息转存、执行进度、停止、审批、主动消息箱及[页内 AI 操作](docs/features/daily-workflows.md#页内-ai-操作) |
 | 待办 | OpenTodo 同步、看板／列表、完整日历入口；常规 Agent 循环作业默认隐藏，完成来源与更正可追溯 |
 | 习惯打卡 | 自定按天、周或月的频率，每期可记完成情况与心得，可手动或口述按日期范围补卡。见[习惯打卡](docs/features/habits.md) |

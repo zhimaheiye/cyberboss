@@ -32,7 +32,51 @@ function panelItem(input) {
   return { id, kind, title, interval, amount, cap, value, base, delay };
 }
 
-function updatePanel(store, { action, item, revision }) {
+function orderedPanelItems(data) {
+  const items = data.panelItems || [];
+  // Keep the original presentation up to the first manual move.
+  if (data.panelManualOrder) return items;
+  return [...items].sort((a, b) => {
+    if (a.kind !== b.kind) return a.kind === 'countdown' ? -1 : 1;
+    return a.kind === 'countdown' ? a.end - b.end : 0;
+  });
+}
+
+function moveTimer(store, { id, position, previousIds }) {
+  const { data } = store;
+  const now = Date.now();
+  const items = orderedPanelItems(data);
+  const active = item => item.kind === 'recovery' || item.end > now;
+  const cards = items.filter(active);
+  const from = cards.findIndex(item => item.id === id);
+  if (from < 0) throw new Error('这张卡片已结束或被移除');
+  const ids = cards.map(item => item.id);
+  if (!isDeepStrictEqual(ids, previousIds)) throw new Error('持续关注列表已变化，请按最新顺序重新调整');
+  const to = integer(position, 1, cards.length, '位置') - 1;
+  if (from === to) return { ids };
+  const [card] = cards.splice(from, 1);
+  cards.splice(to, 0, card);
+
+  // Move current records, never copies supplied by the browser. A drag does
+  // not change meter calibration or invalidate an open timer editor.
+  let index = 0;
+  const original = data.panelItems;
+  const manual = data.panelManualOrder;
+  data.panelItems = items.map(item => active(item) ? cards[index++] : item);
+  data.panelManualOrder = true;
+  try {
+    store.save();
+  } catch (error) {
+    data.panelItems = original;
+    data.panelManualOrder = manual;
+    throw error;
+  }
+  return { ids: cards.map(item => item.id) };
+}
+
+function updatePanel(store, input) {
+  if (input.action === 'move') return moveTimer(store, input);
+  const { action, item, revision } = input;
   if (typeof item?.id !== 'string' || !/^[a-f0-9-]{36}$/i.test(item.id)) throw new Error('计时记录编号无效');
   const previous = store.data.panelItems || [];
   const old = previous.find(entry => entry.id === item.id);
@@ -78,12 +122,19 @@ function countdownEnd(args, base) {
 }
 
 function panelTool(store, args) {
-  const items = store.data.panelItems || [];
+  const items = orderedPanelItems(store.data);
   const now = Date.now();
-  if (args.action === 'list') return items.map(item => describeTimer(item, now));
+  if (args.action === 'list') {
+    let position = 0;
+    return items.map(item => {
+      const timer = describeTimer(item, now);
+      return { ...timer, position: timer.ended ? null : ++position };
+    });
+  }
   const run = currentRun(store);
   const message = run && store.data.messages.find(m => m.id === run.queueId && m.role === 'user');
   if (!message || run.background) throw new Error('请在工作台对话中设置控制面板计时');
+  if (args.action === 'move') return moveTimer(store, args);
   const base = Math.floor(Date.parse(message.createdAt) / 1000) * 1000;
   const old = args.id ? items.find(item => item.id === args.id) : null;
   if (args.id && !old) throw new Error('计时已不存在，请重新读取');
@@ -126,4 +177,4 @@ function panelTool(store, args) {
   }
 }
 
-module.exports = { updatePanel, panelTool };
+module.exports = { updatePanel, panelTool, orderedPanelItems };
