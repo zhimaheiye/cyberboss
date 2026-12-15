@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Plus, Save } from 'lucide-react';
-import { api, Button, fmt } from './shared';
+import { api, Button, fmt, useWorkbench, usePageFocus } from './shared';
 import DecisionMatrixTable from './DecisionMatrixTable';
 import DecisionMatrixAnalysis from './DecisionMatrixAnalysis';
 import { newMatrix } from './decision-matrix';
@@ -12,19 +12,34 @@ export default function DecisionMatrices({ active, focus }) {
   const [attempt, setAttempt] = useState(0);
   const [saving, setSaving] = useState(false);
   const loaded = entries !== null;
+  const { state } = useWorkbench();
+  const entry = entries?.find(item => item.matrix.id === selected);
+  usePageFocus(active, 'matrix', entry?.matrix.revision ? selected : undefined,
+    entry?.dirty ? '评分表有未保存的修改' : entry?.matrix.title || '决策加权');
 
   useEffect(() => {
-    if (!active || loaded) return;
+    if (!active || saving) return;
     let current = true;
     setLoadError('');
     api('decision-matrices').then(({ items }) => {
       if (!current) return;
       const initial = items.length ? items : [newMatrix()];
-      setEntries(initial.map(matrix => ({ matrix, dirty: !matrix.revision })));
-      setSelected(initial[0].id);
+      setEntries(list => {
+        if (!list) return initial.map(matrix => ({ matrix, dirty: !matrix.revision }));
+        const saved = new Map(items.map(matrix => [matrix.id, matrix]));
+        const merged = list.map(entry => {
+          const next = saved.get(entry.matrix.id);
+          saved.delete(entry.matrix.id);
+          if (!next || next.revision <= entry.matrix.revision) return entry;
+          if (entry.dirty) return { ...entry, conflict: next, error: '已保存版本已更新，当前草稿已保留。' };
+          return { matrix: next };
+        });
+        return [...Array.from(saved.values(), matrix => ({ matrix })), ...merged];
+      });
+      setSelected(id => id || initial[0].id);
     }).catch(error => { if (current) setLoadError(error.message); });
     return () => { current = false; };
-  }, [active, loaded, attempt]);
+  }, [active, saving, attempt, state.pageRevisions?.matrix]);
 
   useEffect(() => {
     if (!loaded || !focus) return;
@@ -42,7 +57,6 @@ export default function DecisionMatrices({ active, focus }) {
       <Button onClick={() => setAttempt(value => value + 1)}>重新读取评分表</Button>
     </div> : <p className="hint" role="status">正在读取评分表…</p>}
   </div>;
-  const entry = entries.find(item => item.matrix.id === selected);
   if (!entry) return null;
   const { matrix } = entry;
 
@@ -77,6 +91,7 @@ export default function DecisionMatrices({ active, focus }) {
     return save(copy);
   }
   return <div className="collection-view" hidden={!active}>
+    {loadError && <div className="alert error" role="alert">{loadError}<Button onClick={() => setAttempt(n => n+1)}>重新读取</Button></div>}
     <div className="collection-bar">
       <label>评分表　<select value={selected} disabled={saving} onChange={event => setSelected(event.target.value)}>
         {entries.map(({ matrix: item, dirty }, index) => <option key={item.id} value={item.id}>

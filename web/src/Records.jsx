@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Plus, Search, FileText, BookOpen, Network, Pencil, ChevronRight, ArrowLeft } from 'lucide-react';
+import { Plus, Search, FileText, BookOpen, Network, Pencil, ArrowLeft } from 'lucide-react';
+import { AskAbout } from './PageAssistant';
 import { useWorkbench, tool, api, Button, Dialog, Form, Field, Empty, localDate } from './shared';
 import TaskHistory from './TaskHistory';
 import { LinkText } from './LocalLinks';
@@ -135,7 +136,7 @@ export function Memory() {
         <span className="collection-symbol note-symbol" aria-hidden="true"><FileText size={17}/></span>
         <div className="collection-main"><h3><Button className="collection-title" onClick={async()=>setEditing(await tool('cb_memory',{action:'read',name:item.name}))}>{title}</Button></h3>
           {preview && <p className="collection-preview"><LinkText text={preview}/></p>}
-        </div><ChevronRight className="collection-chevron" size={15} aria-hidden="true"/>
+        </div><AskAbout id={item.name} title={title}/>
       </li>;
     })}</ul>}
     {!loading&&!error&&!items.length && <Empty title={activeQuery?'没有匹配的笔记':'还没有笔记'}>{activeQuery?'可以试试文件名或正文里的另一个词。':'用「写笔记」保存内容，也可以在对话中请 Agent 记录。'}</Empty>}

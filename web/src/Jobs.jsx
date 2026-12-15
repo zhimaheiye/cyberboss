@@ -6,6 +6,7 @@ import { canHandleToday } from './HandledToday';
 import JobActions from './JobActions';
 import { SearchDialog } from './Search';
 import { Plus, Download, Clock3, Search, ChevronRight } from 'lucide-react';
+import { AskAbout } from './PageAssistant';
 import { useWorkbench, api, tool, Button, Badge, Dialog, Form, Field, Empty, labels, fmt, localDate, titleOf } from './shared';
 import { presets, weekdays, shiftLocalDate, monthEndLocalDate, readScheduleFields, buildSchedule, describeSchedule } from './jobSchedule';
 
@@ -223,6 +224,7 @@ function JobRow({job,work,open}) {
   const instructions=job.instructions||job.notificationText;
   return <article className="job-record">
     <div className="job-record-heading"><Badge value={job.status}/><h3><Button className="job-record-title" onClick={open} title="查看进展与关联">{job.title}<ChevronRight size={15}/></Button></h3>
+      <AskAbout id={job.id} title={job.title}/>
       <small>{labels[job.kind]}</small></div>
     {instructions && <p className="line-clamp job-instructions">{instructions}</p>}
     <div className="job-time"><Clock3 size={14}/><span>{job.nextRunAt?`下次 ${fmt(job.nextRunAt)}`:'手动或事件触发'}{job.verificationRetry?.at?` · 核验重试 ${fmt(job.verificationRetry.at)}`:''}{Date.parse(job.suppressUntil)>Date.now()?` · 静默至 ${fmt(job.suppressUntil)}`:''}</span></div>

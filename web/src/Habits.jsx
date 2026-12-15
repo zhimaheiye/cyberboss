@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { CalendarDays, Check, History, Pencil, Plus } from 'lucide-react';
-import { api, Button, Dialog, Empty, Field, Form, fmt, localDate, useWorkbench } from './shared';
+import { CalendarDays, CalendarRange, Check, History, Pencil, Plus } from 'lucide-react';
+import { api, Button, Dialog, Empty, Field, Form, fmt, localDate, useWorkbench, usePageFocus } from './shared';
+import { AskAbout } from './PageAssistant';
 
 const units = { day: '天', week: '周', month: '月' };
 function frequencyText({ unit, interval }) {
@@ -135,11 +136,39 @@ function HabitHistory({ habit, today, revision, open, close }) {
   </Dialog>;
 }
 
-function HabitCard({ habit, complete, write, settings, history }) {
+function RangeEditor({ habit, today, revision, save, close }) {
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState(today);
+  return <Dialog title={habit.title + ' · 批量补卡'} onClose={close}>
+    <Form submit="保存打卡" onSave={async fields => {
+      await save('habits/range', { id: habit.id, from, to, revision,
+        status: fields.get('status') || null, onlyMissing: fields.has('onlyMissing') });
+      close();
+    }}>
+      <div className="field-pair">
+        <Field label="开始日期" type="date" required min={habit.firstStart} max={to || today}
+          value={from} onChange={e => setFrom(e.target.value)}/>
+        <Field label="结束日期" type="date" required min={from || habit.firstStart} max={today}
+          value={to} onChange={e => setTo(e.target.value)}/>
+      </div>
+      <Field label="完成情况"><select name="status">
+        <option value="done">已完成</option><option value="not_done">未完成</option>
+      </select></Field>
+      <label className="check"><input type="checkbox" name="onlyMissing"/>只补没有标记的周期</label>
+      <p className="hint">包含起止两天所在的周期，每期只记一次。保留已有心得，跳过归档期间。{from && to && from <= to &&
+        <strong> 将{from === to ? '记录当天' : '更新 ' + from + ' 至 ' + to}。</strong>}</p>
+    </Form>
+  </Dialog>;
+}
+
+function HabitCard({ habit, complete, write, settings, history, range }) {
   const period = habit.current;
   return <article className="habit-card">
     <div className="habit-card-heading"><h2>{habit.title}</h2>
-      <Button className="icon-button" title="编辑习惯" aria-label={'编辑习惯 · ' + habit.title} onClick={settings}><Pencil size={16}/></Button>
+      <div className="actions">
+        <AskAbout id={habit.id} title={habit.title} label="让 AI 记录"/>
+        <Button className="icon-button" title="编辑习惯" aria-label={'编辑习惯 · ' + habit.title} onClick={settings}><Pencil size={16}/></Button>
+      </div>
     </div>
     <p className="habit-schedule">{frequencyText(habit.frequency)}{habit.pendingFrequency && ' · ' + habit.pendingFrequency.start + ' 起' + frequencyText(habit.pendingFrequency)}</p>
     {habit.description && <p className="habit-description">{habit.description}</p>}
@@ -152,6 +181,7 @@ function HabitCard({ habit, complete, write, settings, history }) {
         {period.entry?.status !== 'done' && <Button className="primary" onClick={() => complete('done')}><Check size={16}/>打卡完成</Button>}
         {period.entry?.status !== 'not_done' && <Button onClick={() => complete('not_done')}>记为未完成</Button>}
         <Button className="text-button" onClick={() => write(period)}>{period.entry ? '修改记录' : '写心得'}</Button>
+        <Button className="text-button" onClick={range}><CalendarRange size={15}/>批量补卡</Button>
       </>}
       <Button className="text-button" onClick={history}><History size={15}/>历史记录</Button>
     </div>
@@ -161,6 +191,8 @@ function HabitCard({ habit, complete, write, settings, history }) {
 export default function Habits({ entry, onCloseEntry }) {
   const {state, toast} = useWorkbench();
   const [archived, setArchived] = useState(false), [settings, setSettings] = useState(null);
+  const [batch, setBatch] = useState(null);
+  usePageFocus(true, archived ? 'archived' : 'active');
   const [journalId, setJournalId] = useState(''), [editor, setEditor] = useState(null);
   const [changes, setChanges] = useState(0);
   const revision = [state.habitsRevision, changes].join(':');
@@ -210,8 +242,14 @@ export default function Habits({ entry, onCloseEntry }) {
     if (entryStart) { keepJournal.current = true; onCloseEntry?.(); }
   }
   async function save(route, body) {
-    try { await api(route, body); }
+    let result;
+    try { result = await api(route, body); }
     finally { setChanges(value => value + 1); }
+    if (route === 'habits/range') {
+      toast('已更新 ' + result.changed + ' 期，未变 ' + result.unchanged + ' 期' +
+        (result.paused ? '，跳过归档 ' + result.paused + ' 期' : ''));
+      return;
+    }
     if (route === 'habits/save' && (!body.id || body.archived === false)) setArchived(false);
     toast(route === 'habits/checkin' ? '打卡记录已保存' : '习惯已保存');
   }
@@ -232,12 +270,14 @@ export default function Habits({ entry, onCloseEntry }) {
     {data && !shown.length && <Empty title={archived ? '没有归档的习惯' : '还没有习惯'}>{archived ? '归档后的习惯可以在这里查看记录或恢复。' : '新建一个习惯，选择打卡频率。'}</Empty>}
     <div className="habit-grid">{shown.map(habit => <HabitCard key={habit.id} habit={habit}
       settings={() => setSettings({habit})} history={() => setJournalId(habit.id)}
+      range={() => setBatch({ habit, today: data.today, revision: data.revision })}
       write={period => setEditor({id:habit.id, period})}
       complete={async status => {
         if (localDate() > habit.current.end) { reload(); throw new Error('已经进入下一个周期，正在更新本期记录。'); }
         await savePeriod(habit, habit.current, status, habit.current.entry?.note || '');
       }}/>)}</div>
     {settings && <HabitSettings habit={settings.habit} saved={save} close={() => setSettings(null)}/>}
+    {batch && <RangeEditor {...batch} save={save} close={() => setBatch(null)}/>}
     {journal && <HabitHistory key={journal.id} habit={journal} today={data.today} revision={revision}
       open={period => setEditor({id:journal.id, period})} close={closeJournal}/>}
     {editor && currentEditorHabit && <EntryEditor key={editor.id + ':' + editor.period.start} habit={currentEditorHabit}

@@ -5,7 +5,7 @@ import { completionLabel, useTaskCompletion } from './taskCompletion';
 import { dateTime, day, recoveryAt, timestamp } from './panel-time';
 import { PanelTimers, TimerEditor } from './PanelTimers';
 import CreateTask from './CreateTask';
-import PanelChat from './PanelChat';
+import PageAssistant from './PageAssistant';
 
 function timelineRows(date, tasks, jobs, items, now) {
   const rows = [];
@@ -122,7 +122,7 @@ export default function ControlPanel({ date, setDate, onDayChange }) {
         <Button onClick={() => start('recovery')}><BatteryCharging size={16}/>定时恢复</Button>
       </div>
     </div>
-    <PanelChat open={chatOpen} date={selected}/>
+    <PageAssistant open={chatOpen} date={selected}/>
     <div className={items.length ? 'focus-columns' : ''}>
       <div className="focus-agenda">
         <div className="focus-dates">

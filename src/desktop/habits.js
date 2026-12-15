@@ -85,11 +85,23 @@ function summary(habit, day) {
   const plan = planAt(habit, effectiveDay);
   return {
     id: habit.id, title: habit.title, description: habit.description, archived: habit.archived,
-    createdAt: habit.createdAt, updatedAt: habit.updatedAt, version: habit.version,
+    createdAt: habit.createdAt, updatedAt: habit.updatedAt, version: habit.version, firstStart: habit.plans[0].start,
     frequency: { unit: plan.unit, interval: plan.interval },
     pendingFrequency: habit.plans.find(item => item.start > effectiveDay) || null,
     current: periodAt(habit, effectiveDay),
   };
+}
+
+// Both single and range edits preserve the original creation time. A cleared
+// entry keeps its version so an older editor cannot overwrite the clearing.
+function setEntry(entries, period, status, note, version, now) {
+  if (!['done', 'not_done', null].includes(status)) throw new Error('请选择有效的完成状态');
+  if (!Number.isSafeInteger(version) || version < 0) throw new Error('缺少打卡记录版本，请重新打开');
+  if ((period.entry?.status ?? null) === status && (period.entry?.note || '') === note) return false;
+  if (version !== period.version) throw new HabitConflict('本期打卡已变化，请刷新后再保存');
+  entries[period.start] = { end: period.end, status, note, createdAt: period.entry?.createdAt || now,
+    updatedAt: now, version: period.version + 1 };
+  return true;
 }
 
 class Habits {
@@ -121,7 +133,8 @@ class Habits {
   }
   view() {
     const day = today();
-    return { today: day, habits: this.records.map(item => summary(item, day)) };
+    const habits = this.records.map(item => summary(item, day));
+    return { today: day, habits, revision: this.revision };
   }
   put(habit) {
     const habits = this.records.slice(), index = habits.findIndex(item => item.id === habit.id);
@@ -201,18 +214,36 @@ class Habits {
     if (start > day) throw new Error('未来的周期暂时不能打卡');
     const period = periodAt(habit, start);
     if (start !== period.start || pauseCovering(habit, period)) throw new Error('打卡周期已变化，请重新打开这项习惯');
-    if (!['done', 'not_done', null].includes(input.status)) throw new Error('请选择有效的完成状态');
-    const note = text(input.note, '本期心得', 6000);
-    if (!Number.isSafeInteger(input.version) || input.version < 0) throw new Error('缺少打卡记录版本，请重新打开');
-    if ((period.entry?.status ?? null) === input.status && (period.entry?.note || '') === note) return summary(habit, day);
-    if (input.version !== period.version) throw new HabitConflict('本期打卡已变化，请刷新后再保存');
-    const now = new Date().toISOString();
-    const entry = { end: period.end, status: input.status, note, createdAt: period.entry?.createdAt || now,
-      updatedAt: now, version: period.version + 1 };
-    // A cleared entry keeps its version so an older editor cannot overwrite the clearing.
-    const updated = { ...habit, entries: { ...habit.entries, [start]: entry } };
+    const note = input.note === undefined ? period.entry?.note || '' : text(input.note, '本期心得', 6000);
+    const status = input.status === undefined ? period.entry?.status ?? null : input.status;
+    const updated = { ...habit, entries: { ...habit.entries } };
+    if (!setEntry(updated.entries, period, status, note, input.version, new Date().toISOString())) return summary(habit, day);
     this.put(updated);
     return summary(updated, day);
+  }
+  range({ id, from, to, status, revision, onlyMissing = false }) {
+    const habit = this.get(id);
+    if (habit.archived) throw new Error('习惯已归档，恢复后可继续打卡');
+    validDay(from);
+    validDay(to);
+    if (from > to) throw new Error('开始日期不能晚于结束日期');
+    if (from < habit.plans[0].start) throw new Error('这个习惯从 ' + habit.plans[0].start + ' 开始记录');
+    if (to > today()) throw new Error('不能提前为未来的日期打卡');
+    if (!['done', 'not_done', null].includes(status) || typeof onlyMissing !== 'boolean') throw new Error('请选择有效的打卡方式');
+    if (revision !== this.revision) throw new HabitConflict('习惯记录已变化，请重新读取并核对日期范围');
+    const entries = { ...habit.entries }, now = new Date().toISOString();
+    const result = { id, title: habit.title, from, to, status, changed: 0, unchanged: 0, paused: 0 };
+    for (let date = from; date <= to;) {
+      const period = periodAt(habit, date);
+      date = shiftDay(period.end, 1);
+      if (pauseCovering(habit, period)) { result.paused++; continue; }
+      if (onlyMissing && period.entry?.status) { result.unchanged++; continue; }
+      const changed = setEntry(entries, period, status, period.entry?.note || '', period.version, now);
+      if (changed) result.changed++;
+      else result.unchanged++;
+    }
+    if (result.changed) this.put({ ...habit, entries });
+    return { ...result, revision: this.revision };
   }
 }
 

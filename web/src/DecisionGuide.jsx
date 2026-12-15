@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, GitBranch, Plus, Pencil, RotateCcw, BookOpen, Check } from 'lucide-react';
-import { api, useWorkbench, Button, Dialog, Form, Field, Empty } from './shared';
+import { api, useWorkbench, usePageFocus, Button, Dialog, Form, Field, Empty } from './shared';
 import CreateTask from './CreateTask';
 import DecisionMatrices from './DecisionMatrices';
 
@@ -44,18 +44,28 @@ function BranchEditor({ scene, save, remove, close }) {
 }
 
 export default function DecisionGuide({ active, matrixEntry }) {
-  const { ask, go, toast } = useWorkbench();
+  const { ask, go, toast, state } = useWorkbench();
   const [data, setData] = useState(null), [error, setError] = useState(''), [tab, setTab] = useState('guide');
   const [session, setSession] = useState(null), [trail, setTrail] = useState([]), [editing, setEditing] = useState(null), [reference, setReference] = useState(null);
   const [addingTask, setAddingTask] = useState(false), [created, setCreated] = useState({});
   const heading = useRef(null);
+  const scene = tab === 'guide' ? session?.scene : null;
+  usePageFocus(active && tab !== 'matrix', tab, scene?.id, scene?.title);
   useEffect(() => { if (matrixEntry) setTab('matrix'); }, [matrixEntry]);
   useEffect(() => {
-    if (!active || data) return;
+    if (!active || editing) return;
     let cancelled = false;
-    api('decision-guide').then(result => { if (!cancelled) { setData(result); setError(''); } }).catch(e => { if (!cancelled) setError(e.message); });
+    api('decision-guide').then(result => {
+      if (cancelled) return;
+      setData(result);
+      setError('');
+      if (scene && JSON.stringify(result.scenarios.find(item => item.id === scene.id)) !== JSON.stringify(scene)) {
+        setSession(null);
+        setTrail([]);
+      }
+    }).catch(e => { if (!cancelled) setError(e.message); });
     return () => { cancelled = true; };
-  }, [active, data]);
+  }, [active, editing, state.pageRevisions?.scenario, scene]);
   const node = session?.scene.nodes.find(n => n.id === (trail.at(-1)?.next || session.scene.entry));
   useEffect(() => { if (active) heading.current?.focus({ preventScroll: true }); }, [active, session?.id, node?.id]);
   const routeText = session ? trail.map(step => `${session.scene.nodes.find(n => n.id === step.nodeId)?.text} → ${step.label}`).join('\n') : '';

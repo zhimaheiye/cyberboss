@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { RefreshCw, ExternalLink, ShieldCheck, MonitorCog, Folder } from 'lucide-react';
-import { useWorkbench, api, Button, Form, Field, Badge, fmt } from './shared';
+import { useWorkbench, usePageFocus, api, Button, Form, Field, Badge, fmt } from './shared';
 import RetrievalSettings from './RetrievalSettings';
 import RetentionSettings from './RetentionSettings';
 import PromptPreferences from './PromptPreferences';
@@ -14,6 +14,7 @@ const sections = [
 export default function Settings() {
   const {state,refresh,toast,notificationStatus,enablePush}=useWorkbench();
   const [section,setSection]=useState('codex');
+  usePageFocus(true, section);
   const [model,setModel]=useState(state.settings.model||''),[custom,setCustom]=useState(false),[authUrl,setAuthUrl]=useState('');
   const [draft,setDraft]=useState(state.settings), previous=useRef(state.settings);
   useEffect(()=>{

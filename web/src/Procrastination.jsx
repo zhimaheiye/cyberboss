@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { api, Button, Dialog, Field, Form, localDate, titleOf, useWorkbench } from './shared';
+import { api, Button, Dialog, Field, Form, localDate, titleOf, useWorkbench, usePageFocus } from './shared';
 import { SourceViewer, sourceNames } from './Search';
 import PlaybookEditor, { makeMethod } from './PlaybookEditor';
 import StartActions, { FiveMinutes } from './StartActions';
@@ -49,7 +49,7 @@ function Usage({book}) {
 }
 
 export default function Procrastination({active,entry,startBreathing}) {
-  const {tasks,toast}=useWorkbench();
+  const {tasks,toast,state}=useWorkbench();
   const [book,setBook]=useState(null),[loadError,setLoadError]=useState(''),[reload,setReload]=useState(0);
   const [taskId,setTaskId]=useState(entry?.task?.id||''),[subject,setSubject]=useState(entry?.task?titleOf(entry.task):'');
   const [reasonId,setReasonId]=useState(''),[methodId,setMethodId]=useState(''),[level,setLevel]=useState(0);
@@ -57,15 +57,16 @@ export default function Procrastination({active,entry,startBreathing}) {
   const [resources,setResources]=useState([]),[recorded,setRecorded]=useState(false);
   const feedbackId=useRef(crypto.randomUUID());
   useEffect(()=>{
-    if(!active)return;
+    if(!active || editing || custom)return;
     let alive=true;setLoadError('');
     api(endpoint).then(data=>{if(alive)setBook(data);}).catch(e=>{if(alive)setLoadError(e.message);});
     return()=>{alive=false;};
-  },[active,reload]);
+  },[active,reload,editing,custom,state.pageRevisions?.reason]);
   const today=localDate();
   const soon=tasks.filter(t=>!t.completed&&t.due?.date&&t.due.date<=today).sort((a,b)=>a.due.date.localeCompare(b.due.date));
   const task=tasks.find(t=>t.id===taskId)||((entry?.task?.id===taskId)&&entry.task)||null;
   const reason=book?.reasons.find(r=>r.id===reasonId&&r.enabled);
+  usePageFocus(active, 'reason', reason?.id, reason?.title);
   const methods=reason?rank(reason,book.stats):[];
   const method=methods.find(s=>s.id===methodId);
   const step=override||method?.steps[Math.min(level,method.steps.length-1)]||'';

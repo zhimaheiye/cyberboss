@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, ArrowUpRight, ChevronRight, Focus, Link2, Network, Search } from 'lucide-react';
 import GraphCanvas from './GraphCanvas';
 import { Connections } from './Search';
-import { api, Button, Dialog, useWorkbench } from './shared';
+import { api, Button, Dialog, useWorkbench, usePageFocus } from './shared';
 import { hiddenWorkbenchTaskIds } from '../../src/shared/task-visibility';
 
 const kinds = { task: '待办', tool: '工具', note: '笔记' };
@@ -141,6 +141,7 @@ export default function RelationshipGraph({ entry, active, obscured }) {
   const catalog = useMemo(() => indexRecords(data || emptyGraph, { notes, history, suggestions, revealedRef }),
     [data, notes, history, suggestions, revealedRef]);
   const node = catalog.byRef.get(selected);
+  usePageFocus(active, node?.source, node?.ref, node?.title);
   const liveTrail = useMemo(() => trail.filter(ref => catalog.byRef.has(ref)), [catalog, trail]);
   const center = catalog.byRef.get(liveTrail.at(-1));
   const transientRef = !center && !isolates && node && !catalog.links.get(node.ref).length ? node.ref : null;

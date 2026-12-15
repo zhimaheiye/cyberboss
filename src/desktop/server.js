@@ -114,8 +114,10 @@ async function startDesktop(config) {
           }
           case '/api/habits/save':
           case '/api/habits/checkin':
-            if (auth) throw new Error('请在打卡专区记录自己的习惯');
-            result = url.pathname === '/api/habits/save' ? app.habits.save(body) : app.habits.checkin(body);
+          case '/api/habits/range':
+            if (auth) throw new Error('请使用 cb_habits 操作习惯');
+            result = url.pathname === '/api/habits/save' ? app.habits.save(body)
+              : url.pathname === '/api/habits/range' ? app.habits.range(body) : app.habits.checkin(body);
             break;
           case '/api/library-pages/open': {
             if (auth || req.headers.origin !== origin) throw new Error('请在工作台页面点击打开网页');
@@ -189,7 +191,7 @@ async function startDesktop(config) {
           case "/api/answer-book": return json(res, 200, await app.answerBook.update(body));
           case '/api/decision-guide': return json(res, 200, app.decisionGuide.save(body));
           case '/api/decision-matrices': return json(res, 200, app.decisionMatrices.save(body));
-          case "/api/chat": result = app.chat(body.text, body.images, body.requestId, body.decisionMatrixId, body.panelDate); break;
+          case "/api/chat": result = app.chat(body.text, body.images, body.requestId, body.decisionMatrixId, body.panelDate, body.pageContext); break;
           case "/api/maintenance":
             if (["check", "prepare_browser"].includes(body.action) && (app.agent.active || app.browser.owner)) throw new Error("Agent 正在执行任务；请让它在任务中自行维护，或等本轮结束后手动操作");
             if (body.action === "set_policy") result = app.maintenance.setPolicy(body.enabled);

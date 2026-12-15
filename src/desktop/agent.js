@@ -131,6 +131,7 @@ class DesktopAgent {
       const context = {
         now: new Date().toISOString(), timezone: "Asia/Shanghai", mode: background ? "background" : "chat",
         ...(request?.panelDate ? { controlPanel: { selectedDate: request.panelDate, sentAt: request.createdAt, requestId: request.id } } : {}),
+        ...(request?.pageContext ? { pageContext: { ...request.pageContext, sentAt: request.createdAt, requestId: request.id } } : {}),
         browserMaintenance: this.store.data.maintenance?.policy,
         currentRun: run ? { id: run.id, jobId: run.jobId, kind: this.store.data.jobs.find(j => j.id === run.jobId)?.kind, reusableSkillVersion: run.skillVersion } : null,
         lane: this.lane,
@@ -142,6 +143,7 @@ class DesktopAgent {
         workProgress: run?.jobId ? this.store.data.workStates?.[run.jobId] || null : null,
         incomingEvents: run?.inputEvents || [],
         recentMessages: background ? [] : history.slice(0, currentIndex < 0 ? history.length : currentIndex).slice(-16).map(m => ({
+          ...(m.pageContext ? {pageContext:m.pageContext} : {}),
           role:m.role, text:m.text, ...(m.images?.length ? {messageId:m.id,images:m.images.filter(i=>!i.expiredAt).map(({id,name,retention})=>({id,name,retention}))} : {})
         })),
         activeJobs: this.store.data.jobs.filter(j => j.status === "active"

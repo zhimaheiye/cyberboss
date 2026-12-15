@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import Procrastination from './Procrastination';
 import { createRoot } from 'react-dom/client';
-import { Bell, ArrowUpRight, Menu, X, CircleAlert, Wind, Search } from 'lucide-react';
+import { Bell, ArrowUpRight, Menu, X, CircleAlert, Wind, Search, Sparkles } from 'lucide-react';
+import PageAssistant from './PageAssistant';
 import WorkspaceNav, { pageNames } from './WorkspaceNav';
 import Overview from './Overview';
 import RelationshipGraph from './RelationshipGraph';
@@ -62,6 +63,10 @@ function App() {
   const [messageFocus,setMessageFocus]=useState(null);
   const [graphEntry,setGraphEntry]=useState(null), [records,setRecords]=useState([]);
   const [inbox,setInbox]=useState(false);
+  const [assistant, setAssistant] = useState(null);
+  const [pageFocus, setPageFocus] = useState(null);
+  const assistWith = (targetId, title) => setAssistant({ page, targetId, title, open: true });
+  useEffect(() => setAssistant(null), [page]);
   const recordRequest=useRef(0), notificationRequest=useRef(0);
   const closeMobile=useCallback(()=>setMobile(false),[]);
   useEffect(()=>{
@@ -248,7 +253,10 @@ function App() {
   if(!state)return <div className="startup"><img src="/icon.svg" alt=""/><h1>CyberBoss</h1><p>{connectionError||'正在连接你的本地工作台…'}</p>{connectionError&&<button onClick={()=>void refresh()}>重新连接</button>}</div>;
   const visibleTasks = tasks.filter(workbenchTaskFilter(state.jobs));
   const noteRevision = state.noteRevision;
-  const value={state,connected,refresh,tasks:visibleTasks,hiddenTaskCount:tasks.length-visibleTasks.length,taskLoading,taskError,includeCompleted,setIncludeCompleted,refreshTasks,go,ask,draft,clearDraft,toast,openMessage,readReminder,openInbox,enablePush,notificationStatus,selectedJob,setSelectedJob,openJob,editJob,acknowledgeJob,openTask,openTool,openGuide,openNote,openSource,openGraph,messageFocus,noteRevision};
+  const value={state,connected,refresh,tasks:visibleTasks,hiddenTaskCount:tasks.length-visibleTasks.length,taskLoading,taskError,includeCompleted,setIncludeCompleted,refreshTasks,go,ask,draft,clearDraft,toast,openMessage,readReminder,openInbox,enablePush,notificationStatus,selectedJob,setSelectedJob,openJob,editJob,acknowledgeJob,openTask,openTool,openGuide,openNote,openSource,openGraph,messageFocus,noteRevision,assistWith,setPageFocus};
+  const showAssistant = page !== 'overview' && page !== 'chat';
+  const assistantOpen = assistant?.page === page && assistant.open;
+  const toggleAssistant = () => setAssistant({ ...assistant, page, open: !assistantOpen });
   const unread=state.inbox.unread;
   return <Workbench.Provider value={value}><div className="app-shell">
     <WorkspaceNav page={page} go={go} mobile={mobile} closeMobile={closeMobile} search={openSearch} connected={connected}/>
@@ -259,6 +267,10 @@ function App() {
       <div className="header-actions">
         <span className="agent-status"><i className={`status-dot ${state.agent.busy?'working':''}`}/>{state.agent.approvals.length?'等待处理':state.agent.busy?state.agent.background?'后台检查中':'正在回复':'Agent 待命'}</span>
         <Button className="icon-button mobile-search" onClick={openSearch} aria-label="搜索工作台"><Search size={18}/></Button>
+        {showAssistant && <Button className={assistantOpen ? 'primary assistant-entry' : 'secondary assistant-entry'}
+          onClick={toggleAssistant} aria-expanded={assistantOpen} aria-label="让 AI 帮我" title="让 AI 帮我">
+          <Sparkles size={16}/><span>让 AI 帮我</span>
+        </Button>}
         <Button className="secondary breathing-entry" onClick={startBreathing} aria-label="缓一缓" title="缓一缓"><Wind size={16}/><span>缓一缓</span></Button>
         <Button className="inbox-entry" onClick={openInbox} aria-label={`打开提醒箱，${unread} 条未读`} title="提醒箱"><Bell size={17}/>{unread>0&&<b>{unread}</b>}</Button>
       </div></header>
@@ -268,6 +280,11 @@ function App() {
       </div>}
       {state.agent.approvals.length>0&&page!=='chat'&&<div className="global-alert" role="status"><CircleAlert size={18}/><span>有 {state.agent.approvals.length} 项请求等待你处理</span><Button onClick={()=>go('chat')}>查看并处理</Button></div>}
       <Chat active={page==='chat'}/>
+      {showAssistant && <div className="assistant-slot">
+        <PageAssistant key={page} page={page} open={assistantOpen} close={toggleAssistant}
+          focus={assistant?.targetId ? assistant : pageFocus}
+          clearFocus={assistant?.targetId ? () => assistWith() : null}/>
+      </div>}
       <div className={`page-content page-${page}`} hidden={page==='chat'}><Procrastination key={guideEntry?.key||'general'} entry={guideEntry} active={page==='start-guide'} startBreathing={startBreathing}/><DecisionGuide active={page==='decisions'} matrixEntry={matrixEntry}/>{page==='overview'&&<Overview/>}{page==='tasks'&&<Tasks/>}{page==='tools'&&<Toolbox/>}{page==='memory'&&<Memory/>}
         {page==='habits'&&<Habits entry={habitEntry} onCloseEntry={closeHabitEntry}/>}
         <RelationshipGraph active={page==='graph'} entry={graphEntry} obscured={!!(records.length || inbox || historyMessage || editingNote || searching || breathing || mobile)}/>

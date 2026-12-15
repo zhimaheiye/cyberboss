@@ -45,6 +45,7 @@ class DesktopApp {
     this.breathing = new Breathing(this.store, changed);
     this.answerBook = new AnswerBook(dir);
     this.habits = new Habits(dir);
+    this.pageRevisions = {};
     this.decisionGuide = new DecisionGuide(dir);
     this.decisionMatrices = new DecisionMatrices(dir);
     this.procrastination = new Procrastination(this);
@@ -89,6 +90,7 @@ class DesktopApp {
       pushPublicKey: d.vapid?.publicKey, nextCheckinAt: d.nextCheckinAt, quiet: this.notifications.isQuiet(),
       pending: this.queue.peekForAccount("desktop").length, taskRevision: this.taskRevision, taskHistoryRevision: d.taskEvents.length,
       toolboxRevision: this.toolbox.revision, noteRevision: this.store.noteRevision, habitsRevision: this.habits.revision,
+      pageRevisions: this.pageRevisions,
       indexing: this.retrieval.progress, retention: this.retention.view(),
       threadMaintenance: this.threadMaintenance.view(), moraine: this.moraine.view() };
   }
@@ -118,11 +120,15 @@ class DesktopApp {
     if (this.queue.peekForAccount('desktop').some(entry => entry.id === request.id)) return { ...result, status: 'queued' };
     return { ...result, status: 'failed', error: '未找到本次分析的排队或执行记录。' };
   }
-  chat(text = "", images = [], requestId, decisionMatrixId, panelDate) {
+  chat(text = "", images = [], requestId, decisionMatrixId, panelDate, page) {
     if (requestId && !/^[a-f0-9-]{36}$/i.test(requestId)) throw new Error("消息请求 ID 无效");
     if (panelDate !== undefined && (typeof panelDate !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(panelDate)
       || !Number.isFinite(Date.parse(panelDate)) || new Date(panelDate).toISOString().slice(0, 10) !== panelDate)) {
       throw new Error('请重新选择面板日期');
+    }
+    const pageContext = page === undefined ? undefined : require('./page-actions').pageContext(page);
+    if (pageContext?.page === 'habits' && pageContext.targetId) {
+      pageContext.habitTitle = this.habits.get(pageContext.targetId).title;
     }
     if (decisionMatrixId !== undefined) {
       const analysis = this.decisionAnalysis(decisionMatrixId);
@@ -140,6 +146,7 @@ class DesktopApp {
         id, role: "user", text, kind: "chat", topicId: this.store.data.chatTopicId || null,
         ...(decisionMatrixId ? { decisionMatrixId } : {}),
         ...(panelDate ? { panelDate } : {}),
+        ...(pageContext ? { pageContext } : {}),
         ...(attachments.length ? { images: attachments } : {}),
       });
       this.enqueue(text, { background: false, id });

@@ -1,5 +1,6 @@
 import React, { useRef, useState } from 'react';
-import { Plus, Search, Check, RotateCcw, ExternalLink, MessageSquare, CalendarDays, RefreshCw, History, Compass, Network, Columns3, List, ArrowLeft, Pencil, Bell } from 'lucide-react';
+import { Plus, Search, Check, RotateCcw, ExternalLink, CalendarDays, RefreshCw, History, Compass, Network, Columns3, List, ArrowLeft, Pencil, Bell } from 'lucide-react';
+import { AskAbout } from './PageAssistant';
 import { useWorkbench, api, tool, titleOf, descriptionOf, localDate, Button, Badge, Dialog, Form, Field, openTaskBoard, fmt, labels } from './shared';
 import TaskHistory, { completionAuthor } from './TaskHistory';
 import { Connections } from './Search';
@@ -163,7 +164,6 @@ function TaskGroup({id,label,items,open,history}) {
 }
 
 function TaskCard({task,open,history}) {
-  const {ask} = useWorkbench();
   const { change, confirm } = useTaskCompletion();
   const title = titleOf(task), description = descriptionOf(task);
   const actionLabel = completionLabel(task);
@@ -182,7 +182,7 @@ function TaskCard({task,open,history}) {
     <div className="task-card-footer">
       <small><CalendarDays size={13}/>{task.due?.date||'未安排日期'} {task.due?.time||''}{task.recurrence?' · 循环':''}</small>
       <Button className="icon-button" title="完成与更正记录" aria-label={`完成与更正记录 · ${title}`} onClick={()=>history(task)}><History size={15}/></Button>
-      <Button className="icon-button" title="聊聊这件事" aria-label={`聊聊这件事 · ${title}`} onClick={()=>ask(`关于待办「${title}」（任务 ID：${task.id}）：`)}><MessageSquare size={15}/></Button>
+      <AskAbout id={task.id} title={title}/>
     </div>
   </article>;
 }

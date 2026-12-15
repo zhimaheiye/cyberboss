@@ -3,6 +3,14 @@ import { LoaderCircle, X, Inbox } from 'lucide-react';
 
 export const Workbench = createContext(null);
 export const useWorkbench = () => useContext(Workbench);
+export function usePageFocus(active, section, targetId, title) {
+  const { setPageFocus } = useWorkbench();
+  useEffect(() => {
+    if (!active) return;
+    setPageFocus({ section, targetId, title });
+    return () => setPageFocus(null);
+  }, [active, section, targetId, title, setPageFocus]);
+}
 export async function api(route, body, options = {}) {
   const response = await fetch(`/api/${route}`, { ...options, method: body === undefined ? 'GET' : 'POST',
     headers: { 'X-Cyberboss': 'desktop', 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });

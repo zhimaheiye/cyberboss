@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { PageFlip } from '@gullabs/flipbook-core';
 import { BookOpen, Bookmark, Copy, Download, Library, Plus, Search, Upload, Pencil, Trash2, RotateCcw } from 'lucide-react';
-import { api, useWorkbench, Button, Dialog, Form, Field, Empty, fmt } from './shared';
+import { api, useWorkbench, usePageFocus, Button, Dialog, Form, Field, Empty, fmt } from './shared';
 
 const poolLabel = { general: '通用句库', personal: '我的句子', mixed: '混合句库' };
 
@@ -82,7 +82,7 @@ function exportFile(name, value) {
 }
 
 export default function AnswerBook() {
-  const { toast } = useWorkbench();
+  const { toast, state } = useWorkbench();
   const [data, setData] = useState(null), [error, setError] = useState('');
   const [tab, setTab] = useState('book'), [pool, setPool] = useState('mixed');
   const [question, setQuestion] = useState(''), [result, setResult] = useState(null), [phase, setPhase] = useState('idle');
@@ -90,6 +90,7 @@ export default function AnswerBook() {
   const [editing, setEditing] = useState(null), [importing, setImporting] = useState(false), [removing, setRemoving] = useState(null);
   const [importText, setImportText] = useState(''), [importFormat, setImportFormat] = useState('text'), [importPool, setImportPool] = useState('personal');
   const drawing = useRef(false), mounted = useRef(true);
+  usePageFocus(true, tab);
   const load = useCallback(async () => {
     const next = await api('answer-book');
     if (mounted.current) { setData(next); setError(''); }
@@ -99,7 +100,7 @@ export default function AnswerBook() {
     mounted.current = true;
     void load().catch(e => setError(e.message));
     return () => { mounted.current = false; };
-  }, [load]);
+  }, [load, state.pageRevisions?.sentence]);
   useEffect(() => { setPage(0); }, [query, libraryPool]);
   async function change(input) { const response = await api('answer-book', input); await load(); return response; }
   async function draw() {

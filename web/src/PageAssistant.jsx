@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowUp, LoaderCircle, Mic, Square } from 'lucide-react';
+import { ArrowUp, LoaderCircle, Mic, Square, Sparkles, X } from 'lucide-react';
+import { pageNames } from './WorkspaceNav';
 import { api, Button, useWorkbench } from './shared';
 import { LinkText } from './LocalLinks';
 
@@ -60,7 +61,7 @@ function Dictation({ input, value, onChange, listening, setListening, onError })
 }
 
 function PanelTurn({ message }) {
-  const { state, openMessage } = useWorkbench();
+  const { state, openMessage, go } = useWorkbench();
   const reply = state.messages.findLast(m => m.replyTo === message.id);
   const run = state.runs.findLast(r => r.queueId === message.id);
   const queued = state.pendingChats.includes(message.id);
@@ -68,16 +69,40 @@ function PanelTurn({ message }) {
   const step = run?.steps?.at(-1);
   const status = run?.status !== 'running' ? '排队中' : step?.status === 'running' && step.name ? '正在处理 · ' + step.name : '正在整理安排…';
   return <div className="panel-chat-turn">
-    <p>{message.text}</p>
+    <p>{message.pageContext?.habitTitle && <strong>{message.pageContext.habitTitle} · </strong>}{message.text}</p>
     <div role="status">
       {reply ? <LinkText text={reply.text}/> : pending ? <><LoaderCircle className="spin" size={14}/> {status}</>
         : run?.error || run?.note || '请在对话中查看执行记录'}
     </div>
-    <Button className="text-button" onClick={() => openMessage(message.id)}>查看对话</Button>
+    <aside>
+      {message.pageContext?.habitTitle && <Button className="text-button" onClick={() => go('habits', message.pageContext.targetId)}>核对记录</Button>}
+      <Button className="text-button" onClick={() => openMessage(message.id)}>查看对话</Button>
+    </aside>
   </div>;
 }
 
-export default function PanelChat({ date, open }) {
+const examples = {
+  overview: '下午五点吃饭，活动还有六小时结束。体力现在 60，上限 120，每五分钟回一点。',
+  habits: '把阅读从本月 1 号到昨天全部标为完成，保留心得。',
+  tasks: '把今天剩下的待办整理一下，列出需要优先处理的几件事。',
+  jobs: '帮我看看哪些提醒最近没有正常运行。',
+  tools: '帮我找出快到期的工具。',
+  memory: '帮我新建一篇笔记，记下这次的想法。',
+  graph: '找出相关的待办和工具，告诉我它们有什么联系。',
+  timeline: '帮我把刚才的学习经历记到时间线。',
+  decisions: '帮我建一张评分表，比较这几个方案。',
+  'answer-book': '把这句话加入我的句子池。',
+  'start-guide': '帮我把手头的任务拆成今天能完成的部分。',
+  settings: '帮我看看这个设置怎么用。',
+};
+
+export function AskAbout({ id, title, label }) {
+  const { assistWith } = useWorkbench();
+  return <Button className={(label ? 'text-button' : 'icon-button') + ' ask-about'} aria-label={(label || '让 AI 处理') + ' · ' + title}
+    title="让 AI 处理这条记录" onClick={() => assistWith(id, title)}><Sparkles size={16}/>{label}</Button>;
+}
+
+export default function PageAssistant({ date, open, page = 'overview', focus, clearFocus, close }) {
   const { state, refresh } = useWorkbench();
   const [value, setValue] = useState('');
   const [listening, setListening] = useState(false);
@@ -85,18 +110,29 @@ export default function PanelChat({ date, open }) {
   const [error, setError] = useState('');
   const input = useRef(null);
   const attempt = useRef(null);
+  const targetId = focus?.targetId;
+  const section = focus?.section;
+  const explicitTarget = clearFocus ? targetId : undefined;
   useEffect(() => {
     if (!open) setListening(false);
-  }, [open]);
+    else {
+      input.current?.focus({ preventScroll: true });
+      input.current?.scrollIntoView({ block: 'center' });
+    }
+  }, [open, explicitTarget]);
   if (!open) return null;
   const start = state.messages.findLastIndex(m => m.kind === 'topic') + 1;
-  const turns = state.messages.slice(start).filter(m => m.role === 'user' && m.panelDate).slice(-2);
+  const turns = state.messages.slice(start).filter(m => m.role === 'user' && (
+    page === 'overview' ? m.panelDate : m.pageContext?.page === page &&
+      (!targetId || m.pageContext.targetId === targetId)
+  )).slice(-2);
   async function send(event) {
     event.preventDefault();
     const text = value.trim();
     if (!text || listening || sending) return;
-    if (attempt.current?.text !== text || attempt.current.panelDate !== date) {
-      attempt.current = { text, panelDate: date, requestId: crypto.randomUUID() };
+    if (attempt.current?.text !== text || attempt.current.panelDate !== date ||
+        attempt.current.pageContext.targetId !== targetId || attempt.current.pageContext.section !== section) {
+      attempt.current = { text, panelDate: date, pageContext: { page, targetId, section }, requestId: crypto.randomUUID() };
     }
     setSending(true);
     setError('');
@@ -112,11 +148,16 @@ export default function PanelChat({ date, open }) {
       input.current?.focus();
     }
   }
-  return <div className="panel-chat">
+  return <div className="panel-chat" role="region" aria-label="页内 AI 对话">
+    {close && <div className="assistant-heading">
+      <Sparkles size={16}/><strong>{pageNames.get(page)}{focus?.title && ' · ' + focus.title}</strong>
+      {clearFocus && <Button className="text-button" onClick={clearFocus}>切回整页</Button>}
+      <Button className="icon-button" aria-label="收起 AI 对话" onClick={close}><X size={16}/></Button>
+    </div>}
     {turns.map(message => <PanelTurn key={message.id} message={message}/>)}
     <form onSubmit={send}>
-      <textarea ref={input} rows={2} autoFocus maxLength={50000} aria-label="告诉 AI 怎么安排"
-        placeholder="下午五点吃饭，活动还有六小时结束。体力现在 60，上限 120，每五分钟回一点。"
+      <textarea ref={input} rows={2} maxLength={50000} aria-label="告诉 AI 你想做什么"
+        placeholder={page === 'habits' && targetId ? '把上周一到昨天全部标为完成。' : examples[page]}
         value={value} readOnly={listening || sending} onChange={event => setValue(event.target.value)}
         onKeyDown={event => {
           if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
@@ -125,7 +166,8 @@ export default function PanelChat({ date, open }) {
           }
         }}/>
       <div className="actions">
-        <small>{listening ? '正在听，结束口述后可以修改文字' : '默认日期 ' + date + ' · 发送后直接安排' + (Speech ? '' : ' · 按 Win + H 口述')}</small>
+        <small>{listening ? '正在听，结束口述后可以修改文字' :
+          (date ? '默认日期 ' + date + ' · 发送后直接安排' : '按你的要求操作 · 可在这里继续对话') + (Speech ? '' : ' · 按 Win + H 口述')}</small>
         {Speech && !sending && <Dictation input={input} value={value} onChange={setValue} listening={listening}
           setListening={setListening} onError={setError}/>}
         <button type="submit" disabled={!value.trim() || listening || sending}>

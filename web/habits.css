@@ -24,6 +24,8 @@
 }
 .habit-card-heading { justify-content: space-between; flex-wrap: nowrap; }
 .habit-card-heading h2 { min-width: 0; }
+.habit-card-heading .actions { flex: none; gap: 4px; }
+.habit-card-heading .ask-about { font-size: 13px; padding-inline: 6px; }
 .habit-schedule, .habit-period { color: var(--muted); font-size: 13px; }
 .habit-current { padding: 10px 0 2px; border-top: 1px solid var(--line); }
 .habit-period .habit-status { margin-inline-start: auto; }

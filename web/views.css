@@ -1,5 +1,15 @@
 /* Record collections share toolbar, list, and detail styles across the workspace. */
 .focus-panel { font-variant-numeric: tabular-nums; }
+.assistant-slot { max-width: 1480px; margin: 0 auto; padding: 0 var(--gutter); }
+.assistant-slot .panel-chat { background: var(--surface); box-shadow: var(--shadow); }
+.assistant-heading { display: flex; gap: 8px; align-items: center; color: var(--accent); }
+.assistant-heading strong { flex: 1; overflow-wrap: anywhere; }
+.assistant-heading button { flex: none; }
+.ask-about { position: relative; z-index: 1; color: var(--accent); }
+@media (max-width: 640px) {
+  .header-actions .assistant-entry { width: 34px; padding: 6px; }
+  .assistant-entry span { display: none; }
+}
 .panel-chat {
   display: grid; gap: 10px; margin-bottom: 18px; padding: 14px;
   background: var(--canvas); border: 1px solid var(--line); border-radius: 12px;
@@ -12,7 +22,7 @@
 .panel-chat-turn p, .panel-chat-turn div { overflow-wrap: anywhere; white-space: pre-wrap; max-height: 9em; overflow: auto; }
 .panel-chat-turn p { color: var(--muted); font-size: 13px; }
 .panel-chat-turn div { grid-column: 1; }
-.panel-chat-turn button { grid-area: 1 / 2 / 3; }
+.panel-chat-turn aside { grid-area: 1 / 2 / 3; display: grid; }
 .focus-panel .section-heading, .focus-dates { flex-wrap: wrap; }
 .focus-panel .section-heading .actions { gap: 7px; }
 .focus-panel .section-heading button, .panel-meter button { padding: 7px 10px; font-size: 13px; }

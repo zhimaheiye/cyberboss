@@ -3,6 +3,7 @@ import { AssistantRuntimeProvider, useExternalStoreRuntime, useAuiState, ThreadP
 import { MarkdownTextPrimitive } from '@assistant-ui/react-markdown';
 import remarkGfm from 'remark-gfm';
 import RunProgress from './RunProgress';
+import { pageNames } from './WorkspaceNav';
 import ReminderActions from './ReminderActions';
 import MessageSave from './MessageSave';
 import ImageMaterialActions from './ImageMaterialActions';
@@ -57,7 +58,9 @@ function Message() {
   if(meta.kind==='topic')return <MessagePrimitive.Root className="topic-divider" id={`message-${message.id}`}>新话题 · {fmt(message.createdAt)}</MessagePrimitive.Root>;
   return <MessagePrimitive.Root className={`chat-message ${user ? 'from-user' : 'from-agent'} ${meta.kind || ''}`} id={`message-${message.id}`}>
     {!user && <div className="message-avatar">{['proactive','reminder'].includes(meta.kind) ? <Bell size={17}/> : <Sparkles size={17}/>}</div>}
-    <div className="message-content"><div className="message-meta"><strong>{name}</strong><time>{fmt(message.createdAt)}</time></div>
+    <div className="message-content"><div className="message-meta"><strong>{name}</strong><time>{fmt(message.createdAt)}</time>
+      {original?.pageContext && <small>{pageNames.get(original.pageContext.page)}{original.pageContext.habitTitle && ' · ' + original.pageContext.habitTitle}</small>}
+    </div>
       <div className="message-bubble"><MessagePrimitive.Parts components={{ Text: Markdown }}/><div className="attachments"><MessagePrimitive.Attachments components={{ Attachment: ImageAttachment }}/></div>
         {meta.streaming && !message.content.some(p => p.type === 'text' && p.text) && <div className="thinking" role="status"><span/><span/><span/>正在思考…</div>}
       </div>

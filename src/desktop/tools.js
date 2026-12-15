@@ -2,6 +2,15 @@ const object = properties => ({ type: "object", properties, additionalProperties
 const string = { type: "string" };
 const { observationKind } = require('./observations');
 const TOOLS = [
+  { name: 'cb_workspace', description: 'Chat only. list returns summaries, list with id reads one. For matrix/scenario/reason save one item, revision from list (matrix: its own revision or 0 for new). For edits pass top-level id, include complete arrays/maps when changing them. For new omit top-level id and include unique item.id. Matrix: title, options[{id,label}], criteria[{id,label,weight:1..100}], scores:{criterionId:{optionId:0..10}}. Scenario: title,entry,nodes[{id,type:question/result,text,options?:[{label,next}]}]. Reason: title,question,enabled,pins:[],strategies[{id,label,enabled,personal,steps:string[]}]. Sentence: list by query, add item.text, edit with id and item.{expectedText,text}, toggle with id and item.enabled.',
+    inputSchema: { ...object({ resource: { enum:['matrix','scenario','reason','sentence','schedule'] }, action: { enum:['list','save','add','edit','toggle'] },
+      id:string, query:string, revision:{type:'integer'}, item:{type:'object',additionalProperties:true} }), required:['resource','action'] } },
+  { name: 'cb_habits', description: 'Habit tracker, Beijing dates YYYY-MM-DD. list first for ids and global revision. period(id,date) returns entry and period version; history(id,before?) reads earlier periods. In chat: range(id,from,to,status,revision,onlyMissing?) marks all intersecting periods inclusive, preserving notes. onlyMissing skips explicit statuses. checkin(id,date,version,status?,note?) edits one period, omitted fields preserved. save(title,frequency) creates or save(id,version,...) edits settings including archived; use habit version. Refresh list after changes.',
+    inputSchema: { ...object({ action: { enum: ['list','period','history','checkin','range','save'] },
+      id: string, date: string, from: string, to: string, before: string, version: { type:'integer' }, revision: { type:'integer' },
+      status: { enum: ['done','not_done',null] }, onlyMissing: { type:'boolean' }, note: string,
+      title: string, description: string, archived: { type:'boolean' },
+      frequency: object({ unit: { enum: ['day','week','month'] }, interval: { type:'integer' } }) }), required: ['action'] } },
   { name: 'cb_panel', description: 'Read or set control panel timers in chat. list first. countdown: title and durationMinutes from message time OR ISO endsAt with timezone. recovery: title, value, cap, intervalMinutes, amount (default 1), optional nextSeconds until next tick. To recalibrate use id, revision and value; existing cap and rates are reused. spend: id, revision, cost. Combine changes to the same timer into one write per turn. Ordinary scheduled tasks use opentodo_create_tasks.',
     inputSchema: { ...object({ action: { enum: ['list', 'countdown', 'recovery', 'spend'] }, title: string, id: string, revision: { type: 'integer' },
       durationMinutes: { type: 'integer' }, endsAt: string, value: { type: 'integer' }, cap: { type: 'integer' },
@@ -47,6 +56,8 @@ class DesktopTools {
   }
   listTools() { return [...TOOLS, ...this.taskTools]; }
   async invokeTool(name, args = {}, actor = 'agent') {
+    if (name === 'cb_workspace') return require('./page-actions').workspaceTool(this.work.app, args);
+    if (name === 'cb_habits') return require('./page-actions').habitTool(this.work.app, args);
     if (name === 'cb_panel') return require('./panel').panelTool(this.store, args);
     if (name === 'cb_chat_image') return require('./image-materials').classifyImage(this.work.app,args,actor);
     if (name === 'cb_foreground') return this.work.app.foreground.invoke(args);

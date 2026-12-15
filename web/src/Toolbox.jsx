@@ -4,6 +4,7 @@ import { useWorkbench, tool, Button, Dialog, Form, Field, Empty, Badge } from '.
 import { Connections } from './Search';
 import { LinkText } from './LocalLinks';
 import ToolEntry from './ToolEntry';
+import { AskAbout } from './PageAssistant';
 import { toolValidity, validityLabel, units } from '../../src/shared/tool-validity';
 const availability = { unknown: '尚未确认', available: '可用', limited: '有限制', unavailable: '不可用' };
 export function ToolEditor({ item, close, onSaved }) {
@@ -118,7 +119,7 @@ export default function Toolbox() {
       </div>
       <div className="collection-aside"><span className="availability-label" data-state={item.archived?'archived':item.availability}>{item.archived?'已归档':availability[item.availability]}</span>
         {item.validity && <small>{validityLabel(item.validity)}</small>}
-        <ToolEntry item={item}/>
+        <div className="actions"><ToolEntry item={item}/><AskAbout id={item.id} title={item.title}/></div>
       </div>
     </li>)}</ul>}
     {!loading && result && !result.items.length && <Empty title={activeQuery||tag?'没有匹配的工具':'工具箱里还没有工具'}>{activeQuery||tag?'可以调整关键词或标签。':'用「添加工具」记录常用的软件、网站或方法。'}</Empty>}
