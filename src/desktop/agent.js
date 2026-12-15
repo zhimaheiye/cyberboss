@@ -116,6 +116,7 @@ class DesktopAgent {
       const job = run?.jobId && this.store.data.jobs.find(j => j.id === run.jobId);
       const history = this.store.data.messages.filter(m => (m.topicId || null) === (this.store.data.chatTopicId || null));
       const currentIndex = history.findIndex(m => m.id === run?.queueId);
+      const request = history[currentIndex];
       const recent = background ? [] : history.slice(0, currentIndex < 0 ? history.length : currentIndex)
         .filter(m => m.kind === 'chat' && m.text).slice(-2);
       // Recall the task itself, without sending serialized job state or a Magpie handoff.
@@ -129,6 +130,7 @@ class DesktopAgent {
       if (this.active !== active || run?.cancelRequested) throw new Error("本次任务已取消");
       const context = {
         now: new Date().toISOString(), timezone: "Asia/Shanghai", mode: background ? "background" : "chat",
+        ...(request?.panelDate ? { controlPanel: { selectedDate: request.panelDate, sentAt: request.createdAt, requestId: request.id } } : {}),
         browserMaintenance: this.store.data.maintenance?.policy,
         currentRun: run ? { id: run.id, jobId: run.jobId, kind: this.store.data.jobs.find(j => j.id === run.jobId)?.kind, reusableSkillVersion: run.skillVersion } : null,
         lane: this.lane,

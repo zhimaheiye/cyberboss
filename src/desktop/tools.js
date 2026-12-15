@@ -2,6 +2,11 @@ const object = properties => ({ type: "object", properties, additionalProperties
 const string = { type: "string" };
 const { observationKind } = require('./observations');
 const TOOLS = [
+  { name: 'cb_panel', description: 'Read or set control panel timers in chat. list first. countdown: title and durationMinutes from message time OR ISO endsAt with timezone. recovery: title, value, cap, intervalMinutes, amount (default 1), optional nextSeconds until next tick. To recalibrate use id, revision and value; existing cap and rates are reused. spend: id, revision, cost. Combine changes to the same timer into one write per turn. Ordinary scheduled tasks use opentodo_create_tasks.',
+    inputSchema: { ...object({ action: { enum: ['list', 'countdown', 'recovery', 'spend'] }, title: string, id: string, revision: { type: 'integer' },
+      durationMinutes: { type: 'integer' }, endsAt: string, value: { type: 'integer' }, cap: { type: 'integer' },
+      intervalMinutes: { type: 'integer' }, amount: { type: 'integer' }, nextSeconds: { type: 'integer' }, cost: { type: 'integer' } }),
+      required: ['action'] } },
   { name:'cb_chat_image', description:'Classify each image from currentImages individually. keep creates a searchable local note describing the original and its future use; optional application binds an app reminder. For a follow-up referring to an earlier image, keep accepts its messageId and imageId. temporary marks a current attachment for later cleanup.',inputSchema:object({action:{enum:['keep','temporary']},messageId:string,imageId:string,title:string,description:string,useWhen:string,application:string}) },
   { name:'cb_foreground', description:'Configure a local reminder when a Windows desktop app comes to the foreground. list shows recent process names and saved bindings. set(source:note|task,id,application) adds an application binding to an existing note or task. Set once:true for next use only. Multiple applications can each trigger independently. Remove by key to clear one binding. Use for an explicit app reminder. For a managed job, use cb_work subscribe with kind event and target foreground:<lowercase process name without .exe>.', inputSchema:object({action:{enum:['list','set','remove']},source:{enum:['note','task']},id:string,application:string,key:string,once:{type:'boolean'}}) },
   { name: 'cb_delegate', description: 'Delegate a bounded text-only extraction, organization, comparison or summarization step to the owner-configured Magpie model. Pass instruction and context; this helper has no tools and cannot execute actions. The main Agent must assess its output and retain sources. Use only when Magpie is enabled; never recursively delegate. Does not change job routing or model settings.', inputSchema: object({ instruction: string, context: string }) },
@@ -42,6 +47,7 @@ class DesktopTools {
   }
   listTools() { return [...TOOLS, ...this.taskTools]; }
   async invokeTool(name, args = {}, actor = 'agent') {
+    if (name === 'cb_panel') return require('./panel').panelTool(this.store, args);
     if (name === 'cb_chat_image') return require('./image-materials').classifyImage(this.work.app,args,actor);
     if (name === 'cb_foreground') return this.work.app.foreground.invoke(args);
     if (name === 'cb_delegate') return this.magpie.delegate(args, require('./run-context').currentRun(this.store));

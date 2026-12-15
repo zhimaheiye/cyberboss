@@ -27,18 +27,4 @@ export function remaining(ms) {
   return (days ? days + ' 天 ' : '') + clock.map(n => String(n).padStart(2, '0')).join(':');
 }
 
-// A meter advances in whole ticks. A short first tick preserves an in-game
-// countdown observed partway through its current interval.
-export function recoveryAt(item, at) {
-  const { base, delay, interval, value, cap, amount } = item;
-  if (value >= cap) return { value, fullAt: null, next: null };
-  const period = interval * minute;
-  const first = base + delay;
-  const ticks = at < first ? 0 : 1 + Math.floor((at - first) / period);
-  const fullAt = first + (Math.ceil((cap - value) / amount) - 1) * period;
-  return {
-    value: Math.min(cap, value + ticks * amount),
-    next: at < fullAt ? first + ticks * period : null,
-    fullAt,
-  };
-}
+export { recoveryAt, spendRecovery } from '../../src/shared/recovery';

@@ -1,10 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { BatteryCharging, Bell, Check, ChevronLeft, ChevronRight, Plus, Timer } from 'lucide-react';
+import { BatteryCharging, Bell, Check, ChevronLeft, ChevronRight, Plus, Sparkles, Timer } from 'lucide-react';
 import { Button, useWorkbench, titleOf } from './shared';
 import { completionLabel, useTaskCompletion } from './taskCompletion';
 import { dateTime, day, recoveryAt, timestamp } from './panel-time';
 import { PanelTimers, TimerEditor } from './PanelTimers';
 import CreateTask from './CreateTask';
+import PanelChat from './PanelChat';
 
 function timelineRows(date, tasks, jobs, items, now) {
   const rows = [];
@@ -88,6 +89,7 @@ export default function ControlPanel({ date, setDate, onDayChange }) {
   const { state } = useWorkbench();
   const [now, setNow] = useState(Date.now);
   const [editing, setEditing] = useState(null);
+  const [chatOpen, setChatOpen] = useState(false);
   const items = state.panelItems || [];
   useEffect(() => {
     const update = () => setNow(Date.now());
@@ -112,11 +114,15 @@ export default function ControlPanel({ date, setDate, onDayChange }) {
     <div className="section-heading">
       <h2>控制面板</h2>
       <div className="actions">
+        <Button className={chatOpen ? 'primary' : 'secondary'} aria-expanded={chatOpen} onClick={() => setChatOpen(open => !open)}>
+          <Sparkles size={15}/>让 AI 安排
+        </Button>
         <Button className="primary" onClick={() => start('task')}><Plus size={15}/>添加安排</Button>
         <Button onClick={() => start('countdown')}><Timer size={15}/>倒计时</Button>
         <Button onClick={() => start('recovery')}><BatteryCharging size={16}/>定时恢复</Button>
       </div>
     </div>
+    <PanelChat open={chatOpen} date={selected}/>
     <div className={items.length ? 'focus-columns' : ''}>
       <div className="focus-agenda">
         <div className="focus-dates">

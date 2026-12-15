@@ -1,4 +1,7 @@
 const { isDeepStrictEqual } = require('node:util');
+const { randomUUID } = require('node:crypto');
+const { recoveryAt, spendRecovery } = require('../shared/recovery');
+const { currentRun } = require('./run-context');
 
 function integer(value, min, max, label) {
   if (!Number.isSafeInteger(value) || value < min || value > max) {
@@ -54,4 +57,73 @@ function updatePanel(store, { action, item, revision }) {
   return next;
 }
 
-module.exports = { updatePanel };
+function describeTimer(item, now) {
+  const { id, title, revision, kind } = item;
+  const summary = { id, title, revision, kind };
+  if (kind === 'countdown') return { ...summary, endsAt: new Date(item.end).toISOString(), ended: item.end <= now };
+  const { value, next, fullAt } = recoveryAt(item, now);
+  return { ...summary, value, cap: item.cap, intervalMinutes: item.interval, amount: item.amount,
+    nextAt: next && new Date(next).toISOString(), fullAt: fullAt && new Date(fullAt).toISOString() };
+}
+
+function countdownEnd(args, base) {
+  if (args.durationMinutes != null && args.endsAt != null) throw new Error('请选择时长或结束时间其中一项');
+  if (args.durationMinutes != null) return base + integer(args.durationMinutes, 1, 87600 * 60 + 59, '倒计时分钟数') * 60000;
+  if (typeof args.endsAt !== 'string' || !/(Z|[+-]\d\d:\d\d)$/i.test(args.endsAt)) {
+    throw new Error('请提供带时区的结束时间，或从发送时起计算的分钟数');
+  }
+  const end = Date.parse(args.endsAt);
+  if (!(end > base)) throw new Error('结束时间应晚于消息发送时间');
+  return end;
+}
+
+function panelTool(store, args) {
+  const items = store.data.panelItems || [];
+  const now = Date.now();
+  if (args.action === 'list') return items.map(item => describeTimer(item, now));
+  const run = currentRun(store);
+  const message = run && store.data.messages.find(m => m.id === run.queueId && m.role === 'user');
+  if (!message || run.background) throw new Error('请在工作台对话中设置控制面板计时');
+  const base = Math.floor(Date.parse(message.createdAt) / 1000) * 1000;
+  const old = args.id ? items.find(item => item.id === args.id) : null;
+  if (args.id && !old) throw new Error('计时已不存在，请重新读取');
+  const title = (args.action === 'spend' ? old?.title || '' : args.title ?? old?.title ?? '').trim();
+  const kind = args.action === 'spend' ? 'recovery' : args.action;
+  if (!['countdown', 'recovery'].includes(kind)) throw new Error('未知的计时操作');
+  const previous = run.panelChanges?.find(change => change.id === args.id || (!args.id && change.kind === kind && change.title === title));
+  if (previous) {
+    const saved = items.find(item => item.id === previous.id);
+    if (!saved) throw new Error('本轮已写入的计时随后被移除');
+    return { saved: false, reason: '本轮已写入该计时一次，本次调用未再次修改。请核对当前状态。', current: describeTimer(saved, now) };
+  }
+  if (old && (old.kind !== kind || old.revision !== args.revision)) throw new Error('计时类型或版本有变化，请重新读取');
+  if (old?.base > base) throw new Error('该计时在消息发送后已校准，请先核对当前值');
+  if (!old && items.some(item => item.kind === kind && item.title === title && (kind === 'recovery' || item.end > base))) {
+    throw new Error('已有同名计时，请读取后用 id 和 revision 更新');
+  }
+  const id = old?.id || randomUUID();
+  let item;
+  if (args.action === 'spend') {
+    if (!old) throw new Error('请先读取要扣除的恢复计时');
+    item = spendRecovery(old, args.cost, base);
+  } else if (kind === 'countdown') {
+    item = { id, title, kind, end: countdownEnd(args, base) };
+  } else {
+    const interval = integer(args.intervalMinutes ?? old?.interval, 1, 10080, '恢复间隔（分钟）');
+    const delay = args.nextSeconds == null ? interval * 60000 : integer(args.nextSeconds, 1, interval * 60, '下次恢复秒数') * 1000;
+    item = { id, title, kind, base, delay, interval, value: args.value, cap: args.cap ?? old?.cap, amount: args.amount ?? old?.amount ?? 1 };
+  }
+  // Store the receipt together with the timer so a repeated call during
+  // this turn cannot double-spend or create a second copy.
+  const changes = run.panelChanges ||= [];
+  changes.push({ id, kind, title });
+  try {
+    const saved = updatePanel(store, { action: 'save', item, revision: old?.revision ?? 0 });
+    return { saved: true, current: describeTimer(saved, now) };
+  } catch (error) {
+    changes.pop();
+    throw error;
+  }
+}
+
+module.exports = { updatePanel, panelTool };

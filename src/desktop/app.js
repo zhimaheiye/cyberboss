@@ -118,8 +118,12 @@ class DesktopApp {
     if (this.queue.peekForAccount('desktop').some(entry => entry.id === request.id)) return { ...result, status: 'queued' };
     return { ...result, status: 'failed', error: '未找到本次分析的排队或执行记录。' };
   }
-  chat(text = "", images = [], requestId, decisionMatrixId) {
+  chat(text = "", images = [], requestId, decisionMatrixId, panelDate) {
     if (requestId && !/^[a-f0-9-]{36}$/i.test(requestId)) throw new Error("消息请求 ID 无效");
+    if (panelDate !== undefined && (typeof panelDate !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(panelDate)
+      || !Number.isFinite(Date.parse(panelDate)) || new Date(panelDate).toISOString().slice(0, 10) !== panelDate)) {
+      throw new Error('请重新选择面板日期');
+    }
     if (decisionMatrixId !== undefined) {
       const analysis = this.decisionAnalysis(decisionMatrixId);
       if (analysis?.status === 'queued' || analysis?.status === 'running') return { queued: true, id: analysis.requestId };
@@ -135,6 +139,7 @@ class DesktopApp {
       record = this.store.add("messages", {
         id, role: "user", text, kind: "chat", topicId: this.store.data.chatTopicId || null,
         ...(decisionMatrixId ? { decisionMatrixId } : {}),
+        ...(panelDate ? { panelDate } : {}),
         ...(attachments.length ? { images: attachments } : {}),
       });
       this.enqueue(text, { background: false, id });

@@ -189,7 +189,7 @@ async function startDesktop(config) {
           case "/api/answer-book": return json(res, 200, await app.answerBook.update(body));
           case '/api/decision-guide': return json(res, 200, app.decisionGuide.save(body));
           case '/api/decision-matrices': return json(res, 200, app.decisionMatrices.save(body));
-          case "/api/chat": result = app.chat(body.text, body.images, body.requestId, body.decisionMatrixId); break;
+          case "/api/chat": result = app.chat(body.text, body.images, body.requestId, body.decisionMatrixId, body.panelDate); break;
           case "/api/maintenance":
             if (["check", "prepare_browser"].includes(body.action) && (app.agent.active || app.browser.owner)) throw new Error("Agent 正在执行任务；请让它在任务中自行维护，或等本轮结束后手动操作");
             if (body.action === "set_policy") result = app.maintenance.setPolicy(body.enabled);

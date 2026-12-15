@@ -1,7 +1,7 @@
 import React, { useRef, useState } from 'react';
 import { BatteryCharging, Pencil, Timer, X } from 'lucide-react';
 import { api, Button, Dialog, Field, Form, useWorkbench } from './shared';
-import { clockNow, dateTime, minute, recoveryAt, remaining, timestamp, when } from './panel-time';
+import { clockNow, dateTime, minute, recoveryAt, remaining, spendRecovery, timestamp, when } from './panel-time';
 
 function CountdownFields({ item }) {
   const [relative, setRelative] = useState(!item.end);
@@ -107,15 +107,9 @@ function Recovery({ item, now, edit, deadlines }) {
   const { value, next, fullAt } = recoveryAt(item, now);
   const at = timestamp(forecast);
   async function spend(fields) {
-    const base = clockNow();
-    const current = recoveryAt(spending, base);
     const cost = Number(fields.get('cost'));
-    if (cost > current.value) throw new Error('消耗量超过当前值，请先校准');
-    // Spending below the cap keeps the pending tick. Spending from a full
-    // meter starts a fresh interval at the moment it drops below the cap.
-    const delay = current.next ? current.next - base : spending.interval * minute;
     if (deduction.current?.cost !== cost) {
-      deduction.current = { cost, item: { ...spending, base, delay, value: current.value - cost } };
+      deduction.current = { cost, item: spendRecovery(spending, cost, clockNow()) };
     }
     await api('panel', { action: 'save', revision: spending.revision, item: deduction.current.item });
     await refresh();
