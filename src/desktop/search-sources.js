@@ -4,7 +4,7 @@ const crypto = require('crypto');
 const { observationKind } = require('./observations');
 const { validityLabel, units } = require('../shared/tool-validity');
 const { listTaskPages } = require('./opentodo');
-const SOURCES = ['task', 'tool', 'job', 'event', 'chat', 'note', 'decision', 'decision-matrix', 'reference', 'run', 'skill', 'task-event', 'answer', 'favorite', 'breathing', 'start-guide', 'habit'];
+const SOURCES = ['task', 'tool', 'job', 'event', 'chat', 'note', 'decision', 'decision-matrix', 'reference', 'run', 'skill', 'task-event', 'answer', 'favorite', 'breathing', 'start-guide', 'habit', 'panel'];
 const hash = text => crypto.createHash('sha256').update(text).digest('hex');
 const sourceRef = (source, id) => `${source}:${encodeURIComponent(String(id))}`;
 function document(source, id, title, text, date, page, archived = false) {
@@ -52,6 +52,15 @@ class SearchSources {
         if (source === 'job') for (const j of d.jobs) push(source, j.id, j.title,
           [j.instructions, j.notificationText, j.contexts, `状态：${j.status}`, JSON.stringify(j.schedule), j.blocker?.evidence,
             d.workStates?.[j.id] && `持续进展：${JSON.stringify(d.workStates[j.id])}`].filter(Boolean).join('\n'), d.workStates?.[j.id]?.updatedAt || j.createdAt, 'jobs', j.status === 'done');
+        if (source === 'panel') for (const item of d.panelItems || []) {
+          const countdown = item.kind === 'countdown';
+          const date = new Date(countdown ? item.end : item.base);
+          const time = date.toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false });
+          const details = countdown ? `倒计时 · 北京时间 ${time} 结束`
+            : `定时恢复 · 北京时间 ${time} 校准为 ${item.value}，上限 ${item.cap}。每 ${item.interval} 分钟恢复 ${item.amount}。`
+              + (item.value >= item.cap ? '校准时已满。' : `校准后 ${item.delay / 1000} 秒首次恢复。`);
+          push(source, item.id, item.title, details, date.toISOString(), 'overview', countdown && item.end <= Date.now());
+        }
         if (source === 'habit') for (const habit of a.habits.records) {
           const units = { day: '天', week: '周', month: '个月' };
           const schedules = habit.plans.map(plan => `${plan.start} 起每 ${plan.interval} ${units[plan.unit]}一次`);

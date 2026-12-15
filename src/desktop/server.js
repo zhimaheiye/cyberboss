@@ -103,6 +103,10 @@ async function startDesktop(config) {
         const body = await readBody(req, url.pathname === "/api/chat" ? CHAT_BODY_LIMIT : undefined);
         let result;
         switch (url.pathname) {
+          case '/api/panel':
+            if (auth) throw new Error('请在工作台控制面板管理计时记录');
+            result = require('./panel').updatePanel(app.store, body);
+            break;
           case '/api/study-launcher': {
             if (auth || req.headers.origin !== origin) throw new Error('请在本机工作台点击学习启动器');
             if (!['pick','save','open'].includes(body.action)) throw new Error('学习启动操作无效');

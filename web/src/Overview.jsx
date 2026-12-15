@@ -1,4 +1,5 @@
-import React from 'react';
+import React, { useState } from 'react';
+import ControlPanel from './ControlPanel';
 import { ArrowUpRight, Bell, Check, CircleAlert, Compass, MessagesSquare, Workflow } from 'lucide-react';
 import ReminderActions from './ReminderActions';
 import StudyLauncher from './StudyLauncher';
@@ -9,9 +10,11 @@ export default function Overview() {
   const { state, tasks, taskLoading, taskError, go, ask, readReminder, openInbox, openJob, openTask, openGuide } = useWorkbench();
   const { change } = useTaskCompletion();
   const pending = tasks.filter(task => !task.completed);
-  const today = localDate();
-  const byDueDate = (task) => [task.due?.date || '9999', task.due?.time || '24:00'].join(' ');
-  const upcoming = [...pending].sort((a, b) => byDueDate(a).localeCompare(byDueDate(b))).slice(0, 6);
+  const [date, setDate] = useState('');
+  const [today, setToday] = useState(() => localDate());
+  const byDueDate = (task) => [task.due?.local_date || task.due?.date || '9999', task.due?.local_time || task.due?.time || '24:00'].join(' ');
+  const other = pending.filter(task => (task.due?.local_date || task.due?.date) !== (date || today));
+  const upcoming = other.sort((a, b) => byDueDate(a).localeCompare(byDueDate(b))).slice(0, 6);
   const unread = state.inbox.recentUnread;
   const active = state.jobs.filter(job => job.status === 'active');
   const attention = state.jobs.filter(job => job.status !== 'done' && (['draft', 'blocked'].includes(job.status) || state.work?.[job.id]?.needsUser || state.work?.[job.id]?.subscriptionErrors?.length));
@@ -22,6 +25,7 @@ export default function Overview() {
     ['未读提醒', state.inbox.unread, openInbox],
   ];
   return <div className="overview-layout">
+    <ControlPanel date={date} setDate={setDate} onDayChange={setToday}/>
     <div className="overview-metrics">{counts.map(([label, count, open]) =>
       <button key={label} onClick={open}><span>{label}</span><strong>{count}</strong><ArrowUpRight size={15}/></button>
     )}</div>
@@ -29,17 +33,17 @@ export default function Overview() {
       <div className="overview-stack">
         <StudyLauncher/>
         <section className="panel">
-          <div className="section-heading"><h2>近期待办</h2><Button className="text-button" onClick={() => go('tasks')}>全部待办<ArrowUpRight size={14}/></Button></div>
+          <div className="section-heading"><h2>其他待办</h2><Button className="text-button" onClick={() => go('tasks')}>全部待办<ArrowUpRight size={14}/></Button></div>
           {taskError && <p className="alert error">{taskError}</p>}
           {upcoming.map(task => {
-            const date = task.due?.date;
+            const date = task.due?.local_date || task.due?.date;
             const dateLabel = date === today ? '今天' : date ? date : '未安排日期';
             return <div key={task.id} className="overview-task">
               <Button className="task-check" title={completionLabel(task)} aria-label={`${completionLabel(task)} · ${titleOf(task)}`} onClick={() => change(task)}><Check size={15}/></Button>
-              <Button className="overview-row" onClick={() => openTask(task.id)}><span>{titleOf(task)}<small className={date && date < today ? 'due-past' : ''}>{date && date < today ? '已逾期 · ' : ''}{dateLabel} {task.due?.time}</small></span></Button>
+              <Button className="overview-row" onClick={() => openTask(task.id)}><span>{titleOf(task)}<small className={date && date < today ? 'due-past' : ''}>{date && date < today ? '已逾期 · ' : ''}{dateLabel} {task.due?.local_time || task.due?.time}</small></span></Button>
             </div>;
           })}
-          {!upcoming.length && !taskError && <Empty title={taskLoading ? '正在读取待办…' : '没有未完成的待办'}/>}
+          {!upcoming.length && !taskError && <Empty title={taskLoading ? '正在读取待办…' : '没有其他待办'}/>}
         </section>
         {attention.length > 0 && <section className="panel"><div className="section-heading"><h2>待你处理</h2><Badge>{attention.length}</Badge></div>
           {attention.map(job => <Button key={job.id} className="overview-row" onClick={() => openJob(job.id)}><CircleAlert size={17}/><span>{job.title}<small>{job.blocker?.nextAction || state.work?.[job.id]?.waitingFor || state.work?.[job.id]?.subscriptionErrors?.[0] || job.lastError || '待接管'}</small></span><ArrowUpRight size={14}/></Button>)}
