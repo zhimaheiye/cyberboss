@@ -56,6 +56,13 @@ class SearchSources {
           push(source, item.id, item.title, item.steps.join('\n'), item.updatedAt, 'overview');
         }
         if (source === 'panel') for (const item of d.panelItems || []) {
+          if (item.kind === 'check') {
+            const last = item.history.at(-1);
+            const date = new Date(last?.at ?? item.createdAt);
+            const status = item.completed ? (last.by === 'agent' ? 'AI 勾选完成' : '手动勾选完成') : '待勾选';
+            push(source, item.id, item.title, '持续关注 · 单次勾选 · ' + status, date.toISOString(), 'overview', item.completed);
+            continue;
+          }
           const countdown = item.kind === 'countdown';
           const date = new Date(countdown ? item.end : item.base);
           const time = date.toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false });

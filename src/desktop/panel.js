@@ -10,10 +10,19 @@ function integer(value, min, max, label) {
   return value;
 }
 
-function panelItem(input) {
+function panelItem(input, old, actor) {
   const title = typeof input.title === 'string' && input.title.trim();
   if (!title || title.length > 120) throw new Error('请填写 120 字以内的名称');
   const { id, kind } = input;
+  if (kind === 'check') {
+    const completed = input.completed === undefined ? old?.completed ?? false : input.completed;
+    if (typeof completed !== 'boolean') throw new Error('请指定是否已完成');
+    const createdAt = old?.createdAt ?? Date.now();
+    const history = old?.history ?? [];
+    // Rebuild from the stored record so edits and repeated saves keep the original timestamps.
+    return { id, kind, title, createdAt, completed,
+      history: completed === (old?.completed ?? false) ? history : [...history, { at: Date.now(), by: actor, completed }] };
+  }
   const maxTime = Date.parse('9999-12-31T23:59:59+08:00');
   if (kind === 'countdown') {
     return { id, kind, title, end: integer(input.end, 1, maxTime, '结束时间') };
@@ -37,16 +46,20 @@ function orderedPanelItems(data) {
   // Keep the original presentation up to the first manual move.
   if (data.panelManualOrder) return items;
   return [...items].sort((a, b) => {
-    if (a.kind !== b.kind) return a.kind === 'countdown' ? -1 : 1;
+    if (a.kind !== b.kind) return Number(b.kind === 'countdown') - Number(a.kind === 'countdown');
     return a.kind === 'countdown' ? a.end - b.end : 0;
   });
+}
+
+function isActive(item, now) {
+  return item.kind === 'countdown' ? item.end > now : !item.completed;
 }
 
 function moveTimer(store, { id, position, previousIds }) {
   const { data } = store;
   const now = Date.now();
   const items = orderedPanelItems(data);
-  const active = item => item.kind === 'recovery' || item.end > now;
+  const active = item => isActive(item, now);
   const cards = items.filter(active);
   const from = cards.findIndex(item => item.id === id);
   if (from < 0) throw new Error('这张卡片已结束或被移除');
@@ -74,19 +87,19 @@ function moveTimer(store, { id, position, previousIds }) {
   return { ids: cards.map(item => item.id) };
 }
 
-function updatePanel(store, input) {
+function updatePanel(store, input, actor = 'user') {
   if (input.action === 'move') return moveTimer(store, input);
   const { action, item, revision } = input;
-  if (typeof item?.id !== 'string' || !/^[a-f0-9-]{36}$/i.test(item.id)) throw new Error('计时记录编号无效');
+  if (typeof item?.id !== 'string' || !/^[a-f0-9-]{36}$/i.test(item.id)) throw new Error('卡片编号无效');
   const previous = store.data.panelItems || [];
   const old = previous.find(entry => entry.id === item.id);
   const removing = action === 'remove';
   if (!removing && action !== 'save') throw new Error('未知的面板操作');
   if (removing && !old) return;
-  const next = removing ? null : { ...panelItem(item), revision: revision + 1 };
+  if (old && !removing && old.kind !== item.kind) throw new Error('卡片类型已变化');
+  const next = removing ? null : { ...panelItem(item, old, actor), revision: revision + 1 };
   if (old && isDeepStrictEqual(old, next)) return old;
   if (revision !== (old?.revision ?? 0)) throw new Error('记录已在其他页面更新，请重新打开后再修改');
-  if (old && next && old.kind !== next.kind) throw new Error('计时类型已变化');
   const items = previous.slice();
   if (!old) items.push(next);
   else if (removing) items.splice(items.indexOf(old), 1);
@@ -104,6 +117,11 @@ function updatePanel(store, input) {
 function describeTimer(item, now) {
   const { id, title, revision, kind } = item;
   const summary = { id, title, revision, kind };
+  if (kind === 'check') {
+    const last = item.history.at(-1);
+    return { ...summary, createdAt: new Date(item.createdAt).toISOString(), completed: item.completed,
+      completedAt: item.completed ? new Date(last.at).toISOString() : null, completedBy: item.completed ? last.by : null };
+  }
   if (kind === 'countdown') return { ...summary, endsAt: new Date(item.end).toISOString(), ended: item.end <= now };
   const { value, next, fullAt } = recoveryAt(item, now);
   return { ...summary, value, cap: item.cap, intervalMinutes: item.interval, amount: item.amount,
@@ -128,33 +146,36 @@ function panelTool(store, args) {
     let position = 0;
     return items.map(item => {
       const timer = describeTimer(item, now);
-      return { ...timer, position: timer.ended ? null : ++position };
+      return { ...timer, position: isActive(item, now) ? ++position : null };
     });
   }
   const run = currentRun(store);
   const message = run && store.data.messages.find(m => m.id === run.queueId && m.role === 'user');
-  if (!message || run.background) throw new Error('请在工作台对话中设置控制面板计时');
+  if (!message || run.background) throw new Error('请在工作台对话中设置控制面板卡片');
   if (args.action === 'move') return moveTimer(store, args);
   const base = Math.floor(Date.parse(message.createdAt) / 1000) * 1000;
   const old = args.id ? items.find(item => item.id === args.id) : null;
-  if (args.id && !old) throw new Error('计时已不存在，请重新读取');
+  if (args.id && !old) throw new Error('卡片已不存在，请重新读取');
   const title = (args.action === 'spend' ? old?.title || '' : args.title ?? old?.title ?? '').trim();
   const kind = args.action === 'spend' ? 'recovery' : args.action;
-  if (!['countdown', 'recovery'].includes(kind)) throw new Error('未知的计时操作');
+  if (!['countdown', 'recovery', 'check'].includes(kind)) throw new Error('未知的卡片操作');
   const previous = run.panelChanges?.find(change => change.id === args.id || (!args.id && change.kind === kind && change.title === title));
   if (previous) {
     const saved = items.find(item => item.id === previous.id);
-    if (!saved) throw new Error('本轮已写入的计时随后被移除');
-    return { saved: false, reason: '本轮已写入该计时一次，本次调用未再次修改。请核对当前状态。', current: describeTimer(saved, now) };
+    if (!saved) throw new Error('本轮已写入的卡片随后被移除');
+    return { saved: false, reason: '本轮已写入该卡片一次，本次调用未再次修改。请核对当前状态。', current: describeTimer(saved, now) };
   }
-  if (old && (old.kind !== kind || old.revision !== args.revision)) throw new Error('计时类型或版本有变化，请重新读取');
+  if (old && (old.kind !== kind || old.revision !== args.revision)) throw new Error('卡片类型或版本有变化，请重新读取');
   if (old?.base > base) throw new Error('该计时在消息发送后已校准，请先核对当前值');
-  if (!old && items.some(item => item.kind === kind && item.title === title && (kind === 'recovery' || item.end > base))) {
-    throw new Error('已有同名计时，请读取后用 id 和 revision 更新');
+  if (!old && items.some(item => item.kind === kind && item.title === title && isActive(item, base))) {
+    throw new Error('已有同名卡片，请读取后用 id 和 revision 更新');
   }
   const id = old?.id || randomUUID();
   let item;
-  if (args.action === 'spend') {
+  if (kind === 'check') {
+    if (!old && args.completed === true) throw new Error('勾选前请先读取卡片的 id 和 revision');
+    item = { id, title, kind, completed: args.completed };
+  } else if (args.action === 'spend') {
     if (!old) throw new Error('请先读取要扣除的恢复计时');
     item = spendRecovery(old, args.cost, base);
   } else if (kind === 'countdown') {
@@ -169,7 +190,7 @@ function panelTool(store, args) {
   const changes = run.panelChanges ||= [];
   changes.push({ id, kind, title });
   try {
-    const saved = updatePanel(store, { action: 'save', item, revision: old?.revision ?? 0 });
+    const saved = updatePanel(store, { action: 'save', item, revision: old?.revision ?? 0 }, 'agent');
     return { saved: true, current: describeTimer(saved, now) };
   } catch (error) {
     changes.pop();

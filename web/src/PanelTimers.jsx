@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { BatteryCharging, Pencil, Timer, X } from 'lucide-react';
+import { BatteryCharging, Check, Pencil, Timer, X } from 'lucide-react';
 import { api, Button, Dialog, Field, Form, useWorkbench } from './shared';
 import { clockNow, dateTime, minute, recoveryAt, remaining, spendRecovery, timestamp, when } from './panel-time';
 import TimerPriorityList from './TimerPriorityList';
@@ -56,8 +56,9 @@ function readRecovery(fields, item, initial) {
 }
 
 export function TimerEditor({ item, close }) {
-  const { refresh } = useWorkbench();
+  const { refresh, toast } = useWorkbench();
   const isMeter = item.kind === 'recovery';
+  const isCheck = item.kind === 'check';
   const [initial] = useState(() => isMeter && item.revision ? recoveryAt(item, Date.now()) : null);
   const [removing, setRemoving] = useState(false);
   const lastSave = useRef(null);
@@ -68,7 +69,9 @@ export function TimerEditor({ item, close }) {
     const signature = JSON.stringify([...fields]);
     if (lastSave.current?.signature !== signature) {
       let next;
-      if (isMeter) {
+      if (isCheck) {
+        next = { id: item.id, kind: 'check' };
+      } else if (isMeter) {
         next = readRecovery(fields, item, initial);
       } else {
         const now = clockNow();
@@ -82,20 +85,28 @@ export function TimerEditor({ item, close }) {
     await api('panel', { action: 'save', item: lastSave.current.item, revision: item.revision ?? 0 });
     await refresh();
     close();
+    if (isCheck && !item.revision) toast('已加入持续关注');
   }
-  const label = isMeter ? '定时恢复' : '倒计时';
+  const label = isCheck ? '单次勾选' : isMeter ? '定时恢复' : '倒计时';
   return <Dialog title={(item.revision ? '编辑' : '添加') + label} onClose={close}>
-    <Form onSave={save} submit={item.revision ? '保存' : '开始计时'}>
-      <Field label="名称" name="title" defaultValue={item.title} placeholder={isMeter ? '例如 游戏体力' : '例如 活动结束'} required maxLength={120} autoFocus/>
-      {isMeter ? <RecoveryFields item={item} initial={initial}/> : <CountdownFields item={item}/>}
+    <Form onSave={save} submit={item.revision ? '保存' : isCheck ? '加入持续关注' : '开始计时'}>
+      <Field label="名称" name="title" defaultValue={item.title} required maxLength={120} autoFocus
+        placeholder={isCheck ? '例如 确认软件更新完成' : isMeter ? '例如 游戏体力' : '例如 活动结束'}/>
+      {!isCheck && (isMeter ? <RecoveryFields item={item} initial={initial}/> : <CountdownFields item={item}/>)}
     </Form>
+    {isCheck && item.history?.length > 0 && <details>
+      <summary>勾选记录 · {item.history.length}</summary>
+      {item.history.slice().reverse().map((event, index) => <p key={index}>
+        {dateTime(event.at).replace('T', ' ')} · {event.by === 'agent' ? 'AI' : '手动'}{event.completed ? '勾选完成' : '恢复'}
+      </p>)}
+    </details>}
     {item.revision && <div className="actions panel-remove">
       {removing ? <><Button onClick={async () => {
         await api('panel', { action: 'remove', item: { id: item.id }, revision: item.revision });
         await refresh();
         close();
       }}>确认移除「{item.title}」</Button><Button onClick={() => setRemoving(false)}>取消</Button></>
-        : <Button className="text-button" onClick={() => setRemoving(true)}><X size={14}/>移除计时</Button>}
+        : <Button className="text-button" onClick={() => setRemoving(true)}><X size={14}/>{isCheck ? '移除卡片' : '移除计时'}</Button>}
     </div>}
   </Dialog>;
 }
@@ -156,19 +167,58 @@ function Recovery({ item, now, edit, deadlines }) {
   </article>;
 }
 
+function SingleCheck({ item, now, edit }) {
+  const { refresh, toast } = useWorkbench();
+  const { id, title, kind, revision, completed } = item;
+  const last = item.history.at(-1);
+  async function toggle() {
+    try {
+      await api('panel', { action: 'save', revision, item: { id, kind, title, completed: !completed } });
+      toast(completed ? '已恢复到持续关注' : '已完成，可在列表下方恢复');
+    } finally {
+      await refresh();
+    }
+  }
+  return <div className={'panel-check' + (completed ? ' completed' : '')}>
+    <Button className="task-check" role="checkbox" aria-checked={completed} aria-label={title}
+      title={completed ? '恢复到持续关注' : '勾选完成'} onClick={toggle}><Check size={14}/></Button>
+    <div>
+      <strong>{title}</strong>
+      <small>{completed ? when(last.at, now) + (last.by === 'agent' ? ' AI 勾选完成' : ' 手动完成')
+        : when(item.createdAt, now) + ' 添加'}</small>
+    </div>
+    {completed && <Button className="text-button" onClick={toggle}>恢复</Button>}
+    <Button className="icon-button" aria-label={'编辑 · ' + title} onClick={() => edit(item)}><Pencil size={15}/></Button>
+  </div>;
+}
+
+function CompletedChecks({ items, now, edit }) {
+  const [expanded, setExpanded] = useState(false);
+  const done = React.useMemo(() => items.filter(item => item.kind === 'check' && item.completed)
+    .sort((a, b) => b.history.at(-1).at - a.history.at(-1).at), [items]);
+  if (!done.length) return null;
+  return <details onToggle={event => setExpanded(event.currentTarget.open)}>
+    <summary>已完成的单次勾选 · {done.length}</summary>
+    {expanded && done.map(item => <SingleCheck key={item.id} item={item} now={now} edit={edit}/>)}
+  </details>;
+}
+
 export function PanelTimers({ items, now, edit }) {
-  const cards = items.filter(item => item.kind === 'recovery' || item.end > now);
+  const cards = items.filter(item => item.kind === 'countdown' ? item.end > now : !item.completed);
   const timers = items.filter(item => item.kind === 'countdown').sort((a, b) => a.end - b.end);
   const active = timers.filter(item => item.end > now);
   const expired = timers.filter(item => item.end <= now);
   return <aside className="panel-timers" aria-label="持续关注">
-    <TimerPriorityList items={cards}>{item => item.kind === 'recovery'
+    <TimerPriorityList items={cards}>{item => item.kind === 'check'
+      ? <SingleCheck item={item} now={now} edit={edit}/>
+      : item.kind === 'recovery'
       ? <Recovery item={item} now={now} edit={edit} deadlines={active}/>
       : <button className="panel-countdown" onClick={() => edit(item)}>
           <Timer size={16}/><span>{item.title}<small>{when(item.end, now, true)} 结束</small></span>
           <strong>{remaining(item.end - now)}</strong>
         </button>}
     </TimerPriorityList>
+    <CompletedChecks items={items} now={now} edit={edit}/>
     {expired.length > 0 && <details><summary>已结束的倒计时 · {expired.length}</summary>
       {expired.reverse().map(item => <button key={item.id} className="panel-countdown" onClick={() => edit(item)}>
         <Pencil size={14}/><span>{item.title}</span><small>{when(item.end, now)}</small>

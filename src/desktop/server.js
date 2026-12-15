@@ -104,7 +104,7 @@ async function startDesktop(config) {
         let result;
         switch (url.pathname) {
           case '/api/panel':
-            if (auth) throw new Error('请在工作台控制面板管理计时记录');
+            if (auth) throw new Error('请在工作台控制面板管理卡片');
             result = require('./panel').updatePanel(app.store, body);
             break;
           case '/api/study-launcher': {

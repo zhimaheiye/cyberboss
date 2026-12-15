@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { BatteryCharging, Bell, Check, ChevronLeft, ChevronRight, Plus, Sparkles, Timer } from 'lucide-react';
+import { BatteryCharging, Bell, Check, ChevronLeft, ChevronRight, Plus, Sparkles, SquareCheck, Timer } from 'lucide-react';
 import { Button, useWorkbench, titleOf } from './shared';
 import { completionLabel, useTaskCompletion } from './taskCompletion';
 import { dateTime, day, recoveryAt, timestamp } from './panel-time';
@@ -28,6 +28,7 @@ function timelineRows(date, tasks, jobs, items, now) {
     else rows.push({ key: 'job-' + job.id, job, at, title: job.title });
   }
   for (const item of items) {
+    if (item.kind === 'check') continue;
     const countdown = item.kind === 'countdown';
     const at = countdown ? item.end : recoveryAt(item, now).fullAt;
     if (at != null && inDay(at)) rows.push({ key: item.id, item, at, title: item.title + (countdown ? ' · 结束' : ' · 回满') });
@@ -118,6 +119,7 @@ export default function ControlPanel({ date, setDate, onDayChange }) {
           <Sparkles size={15}/>让 AI 安排
         </Button>
         <Button className="primary" onClick={() => start('task')}><Plus size={15}/>添加安排</Button>
+        <Button onClick={() => start('check')}><SquareCheck size={15}/>单次勾选</Button>
         <Button onClick={() => start('countdown')}><Timer size={15}/>倒计时</Button>
         <Button onClick={() => start('recovery')}><BatteryCharging size={16}/>定时恢复</Button>
       </div>
