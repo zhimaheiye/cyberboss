@@ -1,5 +1,61 @@
 /* Record collections share toolbar, list, and detail styles across the workspace. */
 .focus-panel { font-variant-numeric: tabular-nums; }
+.checklist-dock {
+  --dock-width: min(390px, calc(100vw - 24px));
+  position: fixed; z-index: 80;
+  width: var(--dock-width);
+  --dock-top: clamp(12px, var(--dock-y, 76px), max(12px, 100dvh - 240px));
+  left: clamp(12px, var(--dock-x, 100vw), calc(100vw - var(--dock-width) - 12px));
+  top: var(--dock-top);
+  display: flex; flex-direction: column; overflow: hidden;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 16px;
+  box-shadow: 0 16px 50px #182b2126, 0 2px 8px #182b210d;
+  max-height: calc(100dvh - var(--dock-top) - 12px);
+}
+.checklist-heading, .checklist-handle, .checklist-row, .checklist-progress, .checklist-footer {
+  display: flex; align-items: center; gap: 8px;
+}
+.checklist-heading { padding: 12px; border-bottom: 1px solid var(--line); gap: 3px; }
+.checklist-handle { flex: 1; min-width: 0; cursor: grab; user-select: none; touch-action: none; }
+.checklist-handle:active { cursor: grabbing; }
+.checklist-handle svg { color: var(--muted); flex: none; }
+.checklist-handle h2 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.checklist-heading .is-active { background: var(--soft); color: var(--accent); }
+.checklist-body { padding: 14px 18px 16px; display: flex; flex-direction: column; gap: 10px; overflow: auto; overscroll-behavior: contain; }
+.checklist-body > * { flex-shrink: 0; }
+.checklist-body .panel-chat { margin: 0; padding: 10px; }
+.checklist-body .panel-chat-turn { grid-template-columns: minmax(0,1fr); }
+.checklist-body .panel-chat-turn aside { grid-area: auto; justify-self: end; }
+.checklist-body .panel-chat-turn :is(p,div) { max-height: 5em; }
+.checklist-empty { color: var(--muted); font-size: 14px; padding: 5px 0; }
+.checklist-row + .checklist-row { border-top: 1px solid var(--line); padding-top: 6px; }
+.checklist-pick { flex: 1; background: transparent; color: var(--text); justify-content: start; text-align: left; padding: 10px 6px; }
+.checklist-pick:hover { background: var(--soft); }
+.checklist-pick span { flex: 1; overflow-wrap: anywhere; }
+.checklist-progress { gap: 14px; }
+.checklist-progress progress { flex: 1; min-width: 0; height: 6px; accent-color: var(--accent); border: none; border-radius: 6px; overflow: hidden; }
+.checklist-progress progress::-webkit-progress-bar { background: var(--soft); }
+.checklist-progress progress::-webkit-progress-value { background: var(--accent); }
+.checklist-steps { list-style: none; margin: 0; padding: 0; }
+.checklist-steps li { display: flex; align-items: flex-start; gap: 11px; cursor: pointer; border-radius: 7px; padding: 8px 6px; line-height: 1.5; }
+.checklist-steps li:hover { background: var(--canvas); }
+.checklist-steps input[type=checkbox] { width: 19px; height: 19px; margin: 2px 0 0; cursor: pointer; }
+.checklist-steps span { min-width: 0; overflow-wrap: anywhere; }
+.checklist-steps .is-checked span { color: var(--muted); text-decoration: line-through; }
+.checklist-link, .checklist-link:hover { display: inline; padding: 0; color: var(--accent); background: none; font: inherit; text-decoration: underline; text-underline-offset: 3px; }
+.checklist-footer { justify-content: space-between; border-top: 1px solid var(--line); padding-top: 12px; }
+.checklist-footer button { font-size: 13px; }
+.checklist-body .checklist-danger { color: #9a432e; }
+@media (max-width: 1080px) {
+  .header-actions .checklist-entry { width: 34px; padding: 6px; }
+  .checklist-entry span { display: none; }
+}
+@media (max-width: 520px) {
+  .checklist-dock { --dock-width: calc(100vw - 24px); }
+  .header-actions { flex-shrink: 0; }
+  .header-heading { min-width: 0; }
+  .header-heading h1 { font-size: 18px; }
+}
 .assistant-slot { max-width: 1480px; margin: 0 auto; padding: 0 var(--gutter); }
 .assistant-slot .panel-chat { background: var(--surface); box-shadow: var(--shadow); }
 .assistant-heading { display: flex; gap: 8px; align-items: center; color: var(--accent); }

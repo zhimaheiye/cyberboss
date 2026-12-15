@@ -59,7 +59,7 @@ function Message() {
   return <MessagePrimitive.Root className={`chat-message ${user ? 'from-user' : 'from-agent'} ${meta.kind || ''}`} id={`message-${message.id}`}>
     {!user && <div className="message-avatar">{['proactive','reminder'].includes(meta.kind) ? <Bell size={17}/> : <Sparkles size={17}/>}</div>}
     <div className="message-content"><div className="message-meta"><strong>{name}</strong><time>{fmt(message.createdAt)}</time>
-      {original?.pageContext && <small>{pageNames.get(original.pageContext.page)}{original.pageContext.habitTitle && ' · ' + original.pageContext.habitTitle}</small>}
+      {original?.pageContext && <small>{original.pageContext.page === 'checklists' ? '清单革命' : pageNames.get(original.pageContext.page)}{original.pageContext.habitTitle && ' · ' + original.pageContext.habitTitle}</small>}
     </div>
       <div className="message-bubble"><MessagePrimitive.Parts components={{ Text: Markdown }}/><div className="attachments"><MessagePrimitive.Attachments components={{ Attachment: ImageAttachment }}/></div>
         {meta.streaming && !message.content.some(p => p.type === 'text' && p.text) && <div className="thinking" role="status"><span/><span/><span/>正在思考…</div>}

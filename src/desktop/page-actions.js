@@ -1,7 +1,7 @@
 const { currentRun } = require('./run-context');
 
 const pages = new Set(['overview', 'tasks', 'habits', 'jobs', 'timeline', 'tools', 'memory',
-  'graph', 'start-guide', 'decisions', 'answer-book', 'settings']);
+  'graph', 'start-guide', 'decisions', 'answer-book', 'settings', 'checklists']);
 
 // Only keep navigation identifiers. Fetch actual data from the owning service.
 function pageContext(input) {
@@ -124,4 +124,4 @@ async function workspaceTool(app, args) {
   return result;
 }
 
-module.exports = { pageContext, habitTool, workspaceTool };
+module.exports = { pageContext, chatRequest, habitTool, workspaceTool };

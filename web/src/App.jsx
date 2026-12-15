@@ -3,6 +3,7 @@ import Procrastination from './Procrastination';
 import { createRoot } from 'react-dom/client';
 import { Bell, ArrowUpRight, Menu, X, CircleAlert, Wind, Search, Sparkles } from 'lucide-react';
 import PageAssistant from './PageAssistant';
+import Checklists from './Checklists';
 import WorkspaceNav, { pageNames } from './WorkspaceNav';
 import Overview from './Overview';
 import RelationshipGraph from './RelationshipGraph';
@@ -63,6 +64,7 @@ function App() {
   const [messageFocus,setMessageFocus]=useState(null);
   const [graphEntry,setGraphEntry]=useState(null), [records,setRecords]=useState([]);
   const [inbox,setInbox]=useState(false);
+  const [checklistRequest, setChecklistRequest] = useState(null);
   const [assistant, setAssistant] = useState(null);
   const [pageFocus, setPageFocus] = useState(null);
   const assistWith = (targetId, title) => setAssistant({ page, targetId, title, open: true });
@@ -184,6 +186,7 @@ function App() {
     if(doc.source==='chat') return openMessage(doc.id);
     if(doc.source==='note') return openNote(doc.id);
     if(doc.source==='habit') return go('habits',doc.id);
+    if(doc.source==='checklist') { setChecklistRequest({id:doc.id}); return; }
     if(doc.source==='decision-matrix'){
       const {items}=await api('decision-matrices');
       const matrix=items.find(item=>item.id===doc.id);
@@ -267,6 +270,7 @@ function App() {
       <div className="header-actions">
         <span className="agent-status"><i className={`status-dot ${state.agent.busy?'working':''}`}/>{state.agent.approvals.length?'等待处理':state.agent.busy?state.agent.background?'后台检查中':'正在回复':'Agent 待命'}</span>
         <Button className="icon-button mobile-search" onClick={openSearch} aria-label="搜索工作台"><Search size={18}/></Button>
+        <Checklists request={checklistRequest}/>
         {showAssistant && <Button className={assistantOpen ? 'primary assistant-entry' : 'secondary assistant-entry'}
           onClick={toggleAssistant} aria-expanded={assistantOpen} aria-label="让 AI 帮我" title="让 AI 帮我">
           <Sparkles size={16}/><span>让 AI 帮我</span>

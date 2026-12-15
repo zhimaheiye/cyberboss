@@ -2,6 +2,9 @@ const object = properties => ({ type: "object", properties, additionalProperties
 const string = { type: "string" };
 const { observationKind } = require('./observations');
 const TOOLS = [
+  { name: 'cb_checklists', description: 'Reusable step lists. list summaries, get(id) for template and current run. In chat: save(title,steps:string[]) creates and opens a list; save(id,version,title,steps) edits the template. start(id) opens, resumes unfinished or starts fresh after completion. mark(id,token,numbers,checked) sets one or more 1-based steps, using run.token from get. restart(id,token) clears ticks. finish(id,token) ends this run only.',
+    inputSchema: { ...object({ action:{enum:['list','get','save','start','mark','restart','finish']}, id:string, version:{type:'integer'},
+      title:string, steps:{type:'array',items:string}, token:string, numbers:{type:'array',items:{type:'integer'}}, checked:{type:'boolean'} }), required:['action'] } },
   { name: 'cb_workspace', description: 'Chat only. list returns summaries, list with id reads one. For matrix/scenario/reason save one item, revision from list (matrix: its own revision or 0 for new). For edits pass top-level id, include complete arrays/maps when changing them. For new omit top-level id and include unique item.id. Matrix: title, options[{id,label}], criteria[{id,label,weight:1..100}], scores:{criterionId:{optionId:0..10}}. Scenario: title,entry,nodes[{id,type:question/result,text,options?:[{label,next}]}]. Reason: title,question,enabled,pins:[],strategies[{id,label,enabled,personal,steps:string[]}]. Sentence: list by query, add item.text, edit with id and item.{expectedText,text}, toggle with id and item.enabled.',
     inputSchema: { ...object({ resource: { enum:['matrix','scenario','reason','sentence','schedule'] }, action: { enum:['list','save','add','edit','toggle'] },
       id:string, query:string, revision:{type:'integer'}, item:{type:'object',additionalProperties:true} }), required:['resource','action'] } },
@@ -56,6 +59,7 @@ class DesktopTools {
   }
   listTools() { return [...TOOLS, ...this.taskTools]; }
   async invokeTool(name, args = {}, actor = 'agent') {
+    if (name === 'cb_checklists') return this.work.app.checklists.invoke(args, actor, this.work.app);
     if (name === 'cb_workspace') return require('./page-actions').workspaceTool(this.work.app, args);
     if (name === 'cb_habits') return require('./page-actions').habitTool(this.work.app, args);
     if (name === 'cb_panel') return require('./panel').panelTool(this.store, args);

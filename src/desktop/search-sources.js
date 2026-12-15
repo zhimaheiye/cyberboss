@@ -4,7 +4,7 @@ const crypto = require('crypto');
 const { observationKind } = require('./observations');
 const { validityLabel, units } = require('../shared/tool-validity');
 const { listTaskPages } = require('./opentodo');
-const SOURCES = ['task', 'tool', 'job', 'event', 'chat', 'note', 'decision', 'decision-matrix', 'reference', 'run', 'skill', 'task-event', 'answer', 'favorite', 'breathing', 'start-guide', 'habit', 'panel'];
+const SOURCES = ['task', 'tool', 'job', 'event', 'chat', 'note', 'decision', 'decision-matrix', 'reference', 'run', 'skill', 'task-event', 'answer', 'favorite', 'breathing', 'start-guide', 'habit', 'panel', 'checklist'];
 const hash = text => crypto.createHash('sha256').update(text).digest('hex');
 const sourceRef = (source, id) => `${source}:${encodeURIComponent(String(id))}`;
 function document(source, id, title, text, date, page, archived = false) {
@@ -52,6 +52,9 @@ class SearchSources {
         if (source === 'job') for (const j of d.jobs) push(source, j.id, j.title,
           [j.instructions, j.notificationText, j.contexts, `状态：${j.status}`, JSON.stringify(j.schedule), j.blocker?.evidence,
             d.workStates?.[j.id] && `持续进展：${JSON.stringify(d.workStates[j.id])}`].filter(Boolean).join('\n'), d.workStates?.[j.id]?.updatedAt || j.createdAt, 'jobs', j.status === 'done');
+        if (source === 'checklist') for (const item of a.checklists.records) {
+          push(source, item.id, item.title, item.steps.join('\n'), item.updatedAt, 'overview');
+        }
         if (source === 'panel') for (const item of d.panelItems || []) {
           const countdown = item.kind === 'countdown';
           const date = new Date(countdown ? item.end : item.base);

@@ -82,6 +82,7 @@ function PanelTurn({ message }) {
 }
 
 const examples = {
+  checklists: '帮我做一张出门清单，先检查门窗，再带上钥匙和包裹。',
   overview: '下午五点吃饭，活动还有六小时结束。体力现在 60，上限 120，每五分钟回一点。',
   habits: '把阅读从本月 1 号到昨天全部标为完成，保留心得。',
   tasks: '把今天剩下的待办整理一下，列出需要优先处理的几件事。',
@@ -124,7 +125,7 @@ export default function PageAssistant({ date, open, page = 'overview', focus, cl
   const start = state.messages.findLastIndex(m => m.kind === 'topic') + 1;
   const turns = state.messages.slice(start).filter(m => m.role === 'user' && (
     page === 'overview' ? m.panelDate : m.pageContext?.page === page &&
-      (!targetId || m.pageContext.targetId === targetId)
+      (!targetId || m.pageContext.targetId === targetId || (page === 'checklists' && !m.pageContext.targetId))
   )).slice(-2);
   async function send(event) {
     event.preventDefault();
@@ -157,7 +158,8 @@ export default function PageAssistant({ date, open, page = 'overview', focus, cl
     {turns.map(message => <PanelTurn key={message.id} message={message}/>)}
     <form onSubmit={send}>
       <textarea ref={input} rows={2} maxLength={50000} aria-label="告诉 AI 你想做什么"
-        placeholder={page === 'habits' && targetId ? '把上周一到昨天全部标为完成。' : examples[page]}
+        placeholder={page === 'checklists' && targetId ? '比如：把第一步和第三步勾上，或在末尾加一步。'
+          : page === 'habits' && targetId ? '把上周一到昨天全部标为完成。' : examples[page]}
         value={value} readOnly={listening || sending} onChange={event => setValue(event.target.value)}
         onKeyDown={event => {
           if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
