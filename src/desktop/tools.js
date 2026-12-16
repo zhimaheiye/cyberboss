@@ -2,6 +2,9 @@ const object = properties => ({ type: "object", properties, additionalProperties
 const string = { type: "string" };
 const { observationKind } = require('./observations');
 const TOOLS = [
+  { name: 'cb_music', description: 'Chat only. Personal music library. list(query? or id?) reads songs and versions. search(query) finds Bilibili videos via local MCP. save(title,artist?,group?,note?,link?) adds a song. To update pass id and version plus only changed fields. link accepts a BV id or Bilibili video URL including part p. Use one video per song, never invent IDs.',
+    inputSchema: { ...object({ action:{enum:['list','search','save']}, query:string, id:string, version:{type:'integer'},
+      title:string, artist:string, group:string, note:string, link:string }), required:['action'] } },
   { name: 'cb_checklists', description: 'Reusable step lists. list summaries, get(id) for template and current run. In chat: save(title,steps:string[]) creates and opens a list; save(id,version,title,steps) edits the template. start(id) opens, resumes unfinished or starts fresh after completion. mark(id,token,numbers,checked) sets one or more 1-based steps, using run.token from get. restart(id,token) clears ticks. finish(id,token) ends this run only.',
     inputSchema: { ...object({ action:{enum:['list','get','save','start','mark','restart','finish']}, id:string, version:{type:'integer'},
       title:string, steps:{type:'array',items:string}, token:string, numbers:{type:'array',items:{type:'integer'}}, checked:{type:'boolean'} }), required:['action'] } },
@@ -62,6 +65,7 @@ class DesktopTools {
   }
   listTools() { return [...TOOLS, ...this.taskTools]; }
   async invokeTool(name, args = {}, actor = 'agent') {
+    if (name === 'cb_music') return require('./music').musicTool(this.work.app, args, actor);
     if (name === 'cb_checklists') return this.work.app.checklists.invoke(args, actor, this.work.app);
     if (name === 'cb_workspace') return require('./page-actions').workspaceTool(this.work.app, args);
     if (name === 'cb_habits') return require('./page-actions').habitTool(this.work.app, args);

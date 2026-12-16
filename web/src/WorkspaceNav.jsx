@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from 'react';
-import { LayoutDashboard, CheckSquare, CalendarCheck, Workflow, MessagesSquare, BookOpen, History, Settings2, Sparkles, Compass, GitBranch, Wrench, Network, Search, X } from 'lucide-react';
+import { LayoutDashboard, CheckSquare, CalendarCheck, Workflow, MessagesSquare, BookOpen, History, Settings2, Sparkles, Compass, GitBranch, Wrench, Network, Search, Music2, X } from 'lucide-react';
 
 const groups = [
   ['日常', [
@@ -10,6 +10,7 @@ const groups = [
     ['tools', '工具箱', Wrench], ['memory', '笔记', BookOpen], ['graph', '关系图谱', Network],
   ]],
   ['随手用', [
+    ['music', '音乐播放馆', Music2],
     ['start-guide', '拖延速查', Compass], ['decisions', '减少决策', GitBranch], ['answer-book', '答案之书', Sparkles],
   ]],
 ];

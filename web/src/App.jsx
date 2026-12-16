@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { Bell, ArrowUpRight, Menu, X, CircleAlert, Wind, Search, Sparkles } from 'lucide-react';
 import PageAssistant from './PageAssistant';
 import Checklists from './Checklists';
+import Music from './Music';
 import WorkspaceNav, { pageNames } from './WorkspaceNav';
 import Overview from './Overview';
 import RelationshipGraph from './RelationshipGraph';
@@ -291,6 +292,7 @@ function App() {
       </div>}
       <div className={`page-content page-${page}`} hidden={page==='chat'}><Procrastination key={guideEntry?.key||'general'} entry={guideEntry} active={page==='start-guide'} startBreathing={startBreathing}/><DecisionGuide active={page==='decisions'} matrixEntry={matrixEntry}/>{page==='overview'&&<Overview/>}{page==='tasks'&&<Tasks/>}{page==='tools'&&<Toolbox/>}{page==='memory'&&<Memory/>}
         {page==='habits'&&<Habits entry={habitEntry} onCloseEntry={closeHabitEntry}/>}
+        <Music active={page==='music'}/>
         <RelationshipGraph active={page==='graph'} entry={graphEntry} obscured={!!(records.length || inbox || historyMessage || editingNote || searching || breathing || mobile)}/>
         {page==='jobs'&&<Jobs/>}{page==='timeline'&&<Timeline/>}{page==='answer-book'&&<AnswerBook/>}{page==='settings'&&<Settings/>}</div>
     </main></div>{notice&&<Notice value={notice} close={()=>setNotice(null)}/>}

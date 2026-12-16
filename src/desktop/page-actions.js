@@ -1,7 +1,7 @@
 const { currentRun } = require('./run-context');
 
 const pages = new Set(['overview', 'tasks', 'habits', 'jobs', 'timeline', 'tools', 'memory',
-  'graph', 'start-guide', 'decisions', 'answer-book', 'settings', 'checklists']);
+  'graph', 'start-guide', 'decisions', 'answer-book', 'settings', 'checklists', 'music']);
 
 // Only keep navigation identifiers. Fetch actual data from the owning service.
 function pageContext(input) {

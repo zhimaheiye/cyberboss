@@ -8,6 +8,7 @@
 | Agent 自主恢复与循环技能 | 已有源码；最近恢复机制未在本轮重启部署 | [工作台说明](../本地生活工作台.md)、`maintenance.js`、`browser.js`、`learned-skills.js`、`templates/desktop-instructions.md` |
 | 呼吸引导 | 已实现，待实际使用验收 | [呼吸档案](breathing.md) |
 | 答案之书 | 首版已接入，待启动加载与实际使用验收 | [功能、句库来源与导入说明](answer-book.md) |
+| 音乐播放馆 | 独立歌单、B 站播放器、搜索换版和页内 AI。待启动验收 | [使用与存储](music.md) |
 | 待办与完成时间线 | 已接入来源、核查与托管作业显示规则，待加载验收 | [功能与记录边界](task-lifecycle.md) |
 | 习惯打卡 | 自定频率、本期打卡、心得、手动与 AI 批量补卡、归档。待加载验收 | [使用说明](habits.md) |
 | 减少决策 | 场景分支问答、决策加权评分表和页内 AI 分析；新版待加载验收 | [使用与存储](decision-guide.md) |

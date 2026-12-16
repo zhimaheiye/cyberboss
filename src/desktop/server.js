@@ -36,7 +36,7 @@ async function startDesktop(config) {
       res.setHeader("X-Content-Type-Options", "nosniff");
       res.setHeader("Referrer-Policy", "no-referrer");
       res.setHeader("Cache-Control", "no-store");
-      res.setHeader("Content-Security-Policy", "default-src 'self'; connect-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
+      res.setHeader("Content-Security-Policy", "default-src 'self'; connect-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; frame-src 'self' https://player.bilibili.com; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
       if (!app) return json(res, 503, { error: "工作台正在启动" });
       const url = new URL(req.url, origin);
       if (url.pathname.startsWith("/api/")) {

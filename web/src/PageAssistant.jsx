@@ -82,6 +82,7 @@ function PanelTurn({ message }) {
 }
 
 const examples = {
+  music: '帮我把这几首歌加入播放馆，每首找一个 B 站完整版。',
   checklists: '帮我做一张出门清单，先检查门窗，再带上钥匙和包裹。',
   overview: '下午五点吃饭，活动还有六小时结束。体力现在 60，上限 120，每五分钟回一点。',
   habits: '把阅读从本月 1 号到昨天全部标为完成，保留心得。',
@@ -159,6 +160,7 @@ export default function PageAssistant({ date, open, page = 'overview', focus, cl
     <form onSubmit={send}>
       <textarea ref={input} rows={2} maxLength={50000} aria-label="告诉 AI 你想做什么"
         placeholder={page === 'checklists' && targetId ? '比如：把第一步和第三步勾上，或在末尾加一步。'
+          : page === 'music' && targetId ? '帮我把这首歌换成原唱的录音室版。'
           : page === 'habits' && targetId ? '把上周一到昨天全部标为完成。' : examples[page]}
         value={value} readOnly={listening || sending} onChange={event => setValue(event.target.value)}
         onKeyDown={event => {
