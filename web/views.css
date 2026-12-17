@@ -172,6 +172,37 @@
 .panel-countdown span, .meter-title strong { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .timer-body .panel-countdown { padding: 4px 0; }
 .timer-body .panel-countdown span { min-width: min(100%, 125px); }
+.panel-countdown > svg:last-child { color: var(--muted); }
+.panel-countdown[aria-expanded=true] > svg:last-child { transform: rotate(180deg); }
+.countdown-range { border-top: 1px solid var(--line); margin-top: 7px; padding: 12px 0 4px; font-size: 13px; }
+.countdown-cutoff, .countdown-month, .countdown-jumps, .countdown-hours > div {
+  display: flex; align-items: center; justify-content: space-between; gap: 4px;
+}
+.countdown-cutoff, .countdown-jumps, .countdown-hours > div { flex-wrap: wrap; }
+.countdown-cutoff b { display: block; color: #955823; font-size: 15px; }
+.countdown-month { margin: 8px 0 3px; }
+.countdown-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); row-gap: 3px; text-align: center; }
+.countdown-grid > * { line-height: 29px; }
+.countdown-grid span { color: #8a948d; }
+.countdown-grid button {
+  padding: 0; border: 0; border-radius: 0; background: var(--soft); color: var(--accent);
+}
+.countdown-grid button:nth-child(7n+1), .countdown-grid button[aria-current=date] { border-radius: 8px 0 0 8px; }
+.countdown-grid button:nth-child(7n), .countdown-grid button.last-day { border-top-right-radius: 8px; border-bottom-right-radius: 8px; }
+.countdown-grid button.last-day { background: #faecd8; color: #8b4d14; font-weight: 700; }
+.countdown-grid button:hover { box-shadow: inset 0 0 0 1px var(--accent); }
+.countdown-grid button[aria-pressed=true] { background: var(--accent); color: white; border-radius: 8px; }
+.countdown-jumps { margin: 4px 0; }
+.countdown-jumps button { padding: 5px 3px; color: var(--accent); }
+.countdown-hours { margin-top: 10px; }
+.countdown-hours b { color: var(--accent); }
+.countdown-track { position: relative; margin: 8px 0 4px; height: 9px; background: #e8ede9; border-radius: 5px; overflow: hidden; }
+.countdown-track i { position: absolute; inset-block: 0; background: var(--accent); border-radius: 5px; box-shadow: 0 0 0 1px var(--accent); }
+.countdown-track::after {
+  content: ''; position: absolute; inset: 0;
+  background: repeating-linear-gradient(90deg, transparent 0 calc(25% - 1px), #ffffff80 calc(25% - 1px) 25%);
+}
+.countdown-ticks { color: var(--muted); font-size: 11px; }
 .panel-meter { min-width: 0; }
 .meter-title { flex-wrap: wrap; }
 .meter-title button { white-space: nowrap; }

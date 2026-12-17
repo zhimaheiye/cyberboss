@@ -1,8 +1,9 @@
 import React, { useRef, useState } from 'react';
-import { BatteryCharging, Check, Pencil, Timer, X } from 'lucide-react';
+import { BatteryCharging, Check, Pencil, X } from 'lucide-react';
 import { api, Button, Dialog, Field, Form, useWorkbench } from './shared';
 import { clockNow, dateTime, minute, recoveryAt, remaining, spendRecovery, timestamp, when } from './panel-time';
 import TimerPriorityList from './TimerPriorityList';
+import CountdownCard from './CountdownCard';
 
 function CountdownFields({ item }) {
   const [relative, setRelative] = useState(!item.end);
@@ -213,10 +214,7 @@ export function PanelTimers({ items, now, edit }) {
       ? <SingleCheck item={item} now={now} edit={edit}/>
       : item.kind === 'recovery'
       ? <Recovery item={item} now={now} edit={edit} deadlines={active}/>
-      : <button className="panel-countdown" onClick={() => edit(item)}>
-          <Timer size={16}/><span>{item.title}<small>{when(item.end, now, true)} 结束</small></span>
-          <strong>{remaining(item.end - now)}</strong>
-        </button>}
+      : <CountdownCard item={item} now={now} edit={edit}/>}
     </TimerPriorityList>
     <CompletedChecks items={items} now={now} edit={edit}/>
     {expired.length > 0 && <details><summary>已结束的倒计时 · {expired.length}</summary>
