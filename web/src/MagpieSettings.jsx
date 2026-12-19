@@ -1,8 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { api, Button, Form, Field, Badge, useWorkbench } from './shared';
-export function MagpieModelField({ model, onChange, models = [], allowDefault = false, defaultModel = '' }) {
+export function MagpieModelField({ model, onChange, models = [], allowDefault = false, defaultModel = '', label }) {
   const [manual,setManual] = useState(false);
-  return <Field label={allowDefault ? '此事项的 Magpie 模型' : '默认 Magpie 模型'}>
+  return <Field label={label || (allowDefault ? '此事项的 Magpie 模型' : '默认 Magpie 模型')}>
     <select value={manual ? '__manual__' : model} onChange={e=>{if(e.target.value==='__manual__')setManual(true);else{setManual(false);onChange(e.target.value);}}}>
       <option value="">{allowDefault ? `沿用默认模型${defaultModel ? ` · ${defaultModel}` : ''}` : '请选择模型'}</option>
       {model && !models.some(m=>m.id===model) && <option value={model}>{model}</option>}
@@ -17,7 +17,7 @@ export default function MagpieSettings() {
   useEffect(()=>{let alive=true;api('magpie').then(v=>{if(alive){setC(v);setModels(v.models);}}).catch(e=>{if(alive)setError(e.message);});return()=>{alive=false;};},[]);
   const set=(key,value)=>setC(old=>({...old,[key]:value}));
   return <section className="panel settings-wide"><div className="section-heading"><h2>Magpie · 低成本模型</h2><Badge>{c?.enabled?'已启用':'尚未启用'}</Badge></div>
-    <p>通过本机 Magpie 管理 API。主对话继续使用 Codex，托管事项可选择执行方式。</p>
+    <p>主对话和自然唤醒优先使用 Codex，托管事项可单独选择执行方式。</p>
     {error&&<p className="alert error">{error}</p>}{c&&<Form submit="保存 Magpie 设置" onSave={async()=>{
       const next=await api('magpie',{...c,action:'save',apiKey:secret,clearKey});setC(next);setSecret('');setClearKey(false);await refresh();toast('Magpie 设置已保存，下次执行生效');
     }}>
@@ -27,8 +27,18 @@ export default function MagpieSettings() {
       {c.hasKey&&<label className="check"><input type="checkbox" checked={clearKey} onChange={e=>setClearKey(e.target.checked)}/>清除密钥</label>}
       <div className="actions"><Button onClick={async()=>{const result=await api('magpie',{action:'models',endpoint:c.endpoint,apiKey:secret,clearKey});setModels(result.models);toast(`已拉取 ${result.models.length} 个 Magpie 模型`);}}>拉取模型</Button><small>使用上方填写的地址和密钥；此操作不调用模型</small></div>
       <MagpieModelField model={c.model} onChange={v=>set('model',v)} models={models}/>
-      <div className="field-pair"><Field label="每次托管任务最多请求模型几次"><input type="number" min="1" max="20" value={c.maxRounds} onChange={e=>set('maxRounds',Number(e.target.value))}/></Field><Field label="单次输出上限（tokens）"><input type="number" min="256" max="16384" value={c.maxTokens} onChange={e=>set('maxTokens',Number(e.target.value))}/></Field></div>
-      <label className="check"><input type="checkbox" checked={c.fallback} onChange={e=>set('fallback',e.target.checked)}/>失败、能力不足或核验未完成时，交回 Codex 继续</label>
+      <div className="field-pair"><Field label="每轮最多请求 Magpie 几次"><input type="number" min="1" max="20" value={c.maxRounds} onChange={e=>set('maxRounds',Number(e.target.value))}/></Field><Field label="单次输出上限（tokens）"><input type="number" min="256" max="16384" value={c.maxTokens} onChange={e=>set('maxTokens',Number(e.target.value))}/></Field></div>
+      <label className="check"><input type="checkbox" checked={c.fallback} onChange={e=>set('fallback',e.target.checked)}/>由 Magpie 先执行的事项失败、能力不足或核验未完成时，交回 Codex</label>
+      <div className="form-section">
+        <label className="switch-row"><span><strong>Codex 网络故障时用副 API 接手</strong><small>仅在确认网络故障且 Codex 尚未执行时切换一次。重连中、已动手、结果未知和手动停止都不切换。</small></span>
+          <input type="checkbox" role="switch" checked={!!c.networkFallback} onChange={e=>set('networkFallback',e.target.checked)}/></label>
+        {c.networkFallback&&<>
+          <MagpieModelField label="网络回退模型" model={c.networkModel || ''} onChange={v=>set('networkModel',v)} models={models} allowDefault defaultModel={c.model}/>
+          {!c.enabled&&<p className="progress-warning">启用 Magpie 后网络回退才会生效。</p>}
+          <p className="hint">适用于聊天、托管事项和自然唤醒。上面的接口会收到本轮材料、相关对话、当前附件图片和工具结果，可能产生费用。请选支持工具调用的模型，带图聊天还需要图片能力。</p>
+          <p className="hint">副 API 只能用工作台提供的工具。Codex 下次成功运行后会单独复核接手记录，结论保存在原执行详情中。复核消耗 Codex 用量，不重复执行原任务。</p>
+        </>}
+      </div>
       <p className="hint">保存后，在「交给 Agent → 编辑」选择执行方式。自动模式仅在技能可复用时使用 Magpie，其余交给 Codex。模型价格与路由由 Magpie 管理。任务材料和工具结果会发送到所选模型；密钥只保存在本机数据目录。</p>
     </Form>}
   </section>;

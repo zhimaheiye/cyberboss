@@ -54,7 +54,7 @@ function Message() {
   const original=state.messages.find(m=>m.id===message.id);
   const run=state.runs.find(r=>r.queueId===message.id);
   const user = message.role === 'user', meta = message.metadata.custom || {};
-  const name = user ? '你' : meta.kind === 'proactive' ? '主动消息' : meta.kind === 'reminder' ? '到点提醒' : meta.kind === 'error' ? '运行提示' : 'CyberBoss';
+  const name = user ? '你' : meta.kind === 'proactive' ? '主动消息' : meta.kind === 'reminder' ? '到点提醒' : meta.kind === 'error' ? '运行提示' : original?.viaMagpie ? 'CyberBoss · Magpie 接手' : 'CyberBoss';
   if(meta.kind==='topic')return <MessagePrimitive.Root className="topic-divider" id={`message-${message.id}`}>新话题 · {fmt(message.createdAt)}</MessagePrimitive.Root>;
   return <MessagePrimitive.Root className={`chat-message ${user ? 'from-user' : 'from-agent'} ${meta.kind || ''}`} id={`message-${message.id}`}>
     {!user && <div className="message-avatar">{['proactive','reminder'].includes(meta.kind) ? <Bell size={17}/> : <Sparkles size={17}/>}</div>}

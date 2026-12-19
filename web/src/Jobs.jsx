@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import RunProgress from './RunProgress';
+import RunProgress, { reviewLabels } from './RunProgress';
 import WorkDetail, { Decision } from './WorkDetail';
 import { MagpieModelField } from './MagpieSettings';
 import { canHandleToday } from './HandledToday';
@@ -196,7 +196,7 @@ export function RunList() {
   const running=state.runs.filter(run=>run.status==='running').reverse();
   const recent=state.runs.filter(run=>run.status!=='running').slice(-50).reverse();
   const titles=new Map(state.jobs.map(job=>[job.id,job.title]));
-  const titleOfRun=run=>titles.get(run.jobId)||(run.background?'自然唤醒':'对话');
+  const titleOfRun=run=>titles.get(run.jobId)||(run.reviewTargets?'副 API 执行复核':run.background?'自然唤醒':'对话');
   if(!state.runs.length)return <Empty title="还没有执行记录"/>;
   return <div className="job-runs">
     {running.length>0 && <section className="panel"><div className="section-heading"><h2>正在执行</h2><small>{running.length} 次</small></div>
@@ -214,6 +214,7 @@ function RunEntry({run,title}) {
   const [open,setOpen]=useState(false);
   return <details className="job-run-entry" onToggle={event=>setOpen(event.currentTarget.open)}>
     <summary><Badge value={run.status}/><span><strong>{title}</strong>
+      {run.networkReview&&<small className={run.networkReview.status==='violation'?'job-run-error':''}>Magpie 接手 · {reviewLabels[run.networkReview.status]}</small>}
       {run.error && <small className="job-run-error">{run.error}</small>}</span>
       <small>{fmt(run.createdAt)}{run.action==='silent'?' · 静默':''}</small><ChevronRight size={15}/></summary>
     {open && <div className="job-run-body">{(run.error||run.note)&&<p>{run.error||run.note}</p>}<Decision value={run.notificationDecision}/><RunProgress run={run} expanded/></div>}

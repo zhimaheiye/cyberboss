@@ -22,7 +22,7 @@ class ThreadMaintenance {
   discover() {
     const d = this.app.store.data;
     this.register(d.threadId, 'legacy');
-    for (const run of d.runs) this.register(run.threadId || d.threadId, run.threadId
+    for (const run of d.runs) if (!run.reviewTargets) this.register(run.threadId || d.threadId, run.threadId
       ? run.jobId ? `job:${run.jobId}` : run.background ? 'checkin' : 'chat' : 'legacy', run.finishedAt || run.createdAt);
     for (const [key, id] of Object.entries(d.sessionThreads || {})) this.register(id, key);
   }

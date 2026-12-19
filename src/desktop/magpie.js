@@ -2,7 +2,8 @@ const fs = require('fs');
 const path = require('path');
 const { writeJson } = require('./store');
 const { preview } = require('./run-progress');
-const defaults = () => ({ version: 0, enabled: false, endpoint: 'http://127.0.0.1:3425/v1', apiKey: '', model: '', maxRounds: 6, maxTokens: 4096, fallback: true });
+const defaults = () => ({ version: 0, enabled: false, endpoint: 'http://127.0.0.1:3425/v1', apiKey: '', model: '', maxRounds: 6, maxTokens: 4096,
+  fallback: true, networkFallback: false, networkModel: '' });
 function endpoint(value) {
   const url = new URL(String(value || defaults().endpoint).trim());
   if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) throw new Error('请填写不含凭据、参数的 Magpie HTTP(S) 地址');
@@ -22,6 +23,8 @@ class Magpie {
     const old = this.config();
     if (Number(input.version) !== old.version) throw new Error('Magpie 配置已更新，请重新打开设置');
     const c = { ...this.draft(input), enabled: input.enabled === true, model: String(input.model || '').trim().slice(0, 200),
+      networkFallback: (input.networkFallback ?? old.networkFallback) === true,
+      networkModel: String(input.networkModel ?? old.networkModel).trim().slice(0, 200),
       maxRounds: Number(input.maxRounds ?? 6), maxTokens: Number(input.maxTokens ?? 4096), fallback: input.fallback !== false, version: old.version + 1 };
     if (c.enabled && !c.model) throw new Error('启用前请拉取并选择默认模型，或填写模型 ID');
     if (!Number.isInteger(c.maxRounds) || c.maxRounds < 1 || c.maxRounds > 20) throw new Error('每次任务的模型请求上限为 1～20');
@@ -67,7 +70,7 @@ class Magpie {
     if (typeof instruction !== 'string' || !instruction.trim() || instruction.length + String(context).length > 60000) throw new Error('请填写委派要求，要求与材料合计最多 6 万字');
     const c = this.config();
     if (!c.enabled) throw new Error('Magpie 未启用');
-    if (run.routing?.fallback) throw new Error('本轮已从 Magpie 交回 Codex，请直接继续处理，避免循环委派');
+    if (run.routing?.fallback || run.reviewTargets) throw new Error('交接和复核回合不能再次委派给 Magpie');
     run.delegations ||= [];
     if (run.delegations.length >= c.maxRounds) throw new Error('本轮 Magpie 文本委派次数已达设置上限，请由主 Agent 继续');
     const entry = { model: c.model, at: new Date().toISOString(), purpose: preview(instruction, 1000), status: 'running' };

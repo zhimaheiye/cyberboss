@@ -30,7 +30,8 @@ class Retention {
     const runs = d.runs, byId = new Map(runs.map(r => [r.id, r])), jobs = new Map(d.jobs.map(j => [j.id, j]));
     const protectedRuns = new Set(), protectedRefs = new Set(), latest = new Map();
     for (const r of runs) {
-      const key = r.jobId || (r.background ? 'checkin' : 'chat');
+      if (r.networkReview && r.networkReview.status !== 'compliant') protectedRuns.add(r.id);
+      const key = r.jobId || (r.reviewTargets ? 'review' : r.background ? 'checkin' : 'chat');
       if (!latest.has(key) || Date.parse(r.createdAt) >= Date.parse(latest.get(key).createdAt)) latest.set(key, r);
     }
     for (const r of latest.values()) protectedRuns.add(r.id);

@@ -258,6 +258,7 @@ class CodexRpcClient {
         reject(new Error(`Codex RPC timed out: ${method}`));
       }, 60_000);
       this.pending.set(id, {
+        method,
         resolve: (value) => { clearTimeout(timer); resolve(value); },
         reject: (error) => { clearTimeout(timer); reject(error); },
       });
@@ -308,10 +309,13 @@ class CodexRpcClient {
     }
 
     if (parsed && parsed.id != null && this.pending.has(String(parsed.id))) {
-      const { resolve, reject } = this.pending.get(String(parsed.id));
+      const { method, resolve, reject } = this.pending.get(String(parsed.id));
       this.pending.delete(String(parsed.id));
       if (parsed.error) {
-        reject(new Error(parsed.error.message || "Codex RPC request failed"));
+        // Distinguish an explicit server rejection from a lost RPC reply.
+        const error = new Error(parsed.error.message || "Codex RPC request failed");
+        error.rejectedRpc = method;
+        reject(error);
         return;
       }
       resolve(parsed);

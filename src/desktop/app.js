@@ -7,6 +7,7 @@ const { TaskHistory } = require("./task-history");
 const { observationViews } = require('./observations');
 const { DesktopTools } = require("./tools");
 const { AgentPool } = require("./agent-pool");
+const reviews = require('./fallback-review');
 const { Magpie } = require('./magpie');
 const { Moraine } = require('./moraine');
 const { WorkState } = require('./work-state');
@@ -185,7 +186,7 @@ class DesktopApp {
       this.store.add("runs", { queueId: entry.id, background: false, status: "cancelled",
         finishedAt: new Date().toISOString(), note: "用户已取消排队中的消息" });
     }
-    if (this.agent.chat.active) await this.agent.chat.cancel();
+    if (this.agent.chat.active || this.agent.magpieChat.active) await this.agent.cancelChat();
     this.changed();
     return { stopped: true };
   }
@@ -294,6 +295,17 @@ class DesktopApp {
       let job = input.jobId ? this.jobs.list().find(j => j.id === input.jobId) : null;
       if (input.jobId && (!job || job.status !== "active" || !withinWindow(job) || Date.parse(job.suppressUntil) > Date.now())) { this.queue.remove(entry.id); return; }
       if (this.store.data.runs.some(r => r.queueId === entry.id)) { this.queue.remove(entry.id); return; }
+      if (background && entry.id.startsWith(reviews.prefix)) {
+        const targets = reviews.nextBatch(this);
+        this.queue.remove(entry.id); advanced = true;
+        if (!targets.length) return;
+        execution = this.store.add('runs', { queueId: entry.id, background: true, status: 'running',
+          reviewTargets: targets.map(r => r.id), routing: { selected: 'codex', model: this.store.data.settings.model,
+            reason: '复核副 API 执行记录，不重放原任务' } });
+        await reviews.reviewBatch(this, execution, targets);
+        reviews.queueReviews(this, execution);
+        return;
+      }
       const skill = job ? this.skills.describe(job.id) : null;
       const run = this.store.add("runs", { queueId: entry.id, jobId: input.jobId, status: "running", background: input.background,
         ...(job ? { definitionHash: definitionHash(job), skillVersion: skill?.status === "ready" ? skill.activeVersion : null } : {}) });
@@ -359,7 +371,8 @@ class DesktopApp {
             run.notificationDecision.outcome = 'suppressed';
             run.notificationDecision.suppression = !allowed ? '提醒冷却间隔内' : '任务状态、静默或有效窗口限制';
           }
-        } else this.store.add("messages", { role: "assistant", text: reply, kind: "chat", replyTo: entry.id, topicId: this.store.data.chatTopicId || null, unread: false });
+        } else this.store.add("messages", { role: "assistant", text: reply, kind: "chat", replyTo: entry.id,
+          ...(run.networkReview ? { viaMagpie: true } : {}), topicId: this.store.data.chatTopicId || null, unread: false });
         if (job) { job.lastRunAt = run.finishedAt; job.lastError = job.status === 'blocked' ? job.blocker?.evidence || job.lastError : run.status === 'incomplete' ? run.note : ""; }
       } catch (error) {
         if (input.jobId) job = this.jobs.list().find(j => j.id === input.jobId);
@@ -379,8 +392,14 @@ class DesktopApp {
           run.verification = { status: 'incomplete', summary: error.message, evidence: [], recordedAt: run.finishedAt };
           deferVerification(job, run); job.lastRunAt = run.finishedAt; job.lastError = error.message;
         }
+        else if (job && run.networkReview && !run.magpieEffectPossible && !run.cancelRequested) {
+          // Neither worker dispatched a potentially mutating tool. Keep the
+          // existing recurrence, but never replay the consumed occurrence.
+          run.status = 'incomplete'; run.note = error.message;
+          job.lastError = error.message; job.lastRunAt = run.finishedAt; job.version++;
+        }
         else if (job) { if (job.status === "active") job.status = "blocked"; job.lastError = error.message; job.version++; }
-        else if (input.background) {
+        else if (input.background && !run.networkReview) {
           this.store.data.settings.checkinEnabled = false;
           this.error = `自动唤醒已暂停：${error.message}`;
         }
@@ -393,6 +412,7 @@ class DesktopApp {
       catch (error) { run.learningError = `技能保存未完成：${error.message}`; this.error = run.learningError; }
       this.work.finish(run);
       this.store.save(); this.changed();
+      reviews.queueReviews(this, run);
     } catch (error) { this.error = error.message; this.changed(); }
     finally {
       if (execution) await this.browser.release(execution.id);

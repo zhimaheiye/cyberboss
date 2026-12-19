@@ -119,8 +119,9 @@ class SearchSources {
             push(source, reason.id, '拖延速查 · ' + reason.title, [reason.question,...methods,...reason.pins].join('\n\n'), null, 'start-guide', !reason.enabled);
           }
         }
-        if (source === 'run') for (const r of d.runs) push(source, r.id, d.jobs.find(j => j.id === r.jobId)?.title || (r.background ? '自然唤醒记录' : '对话执行记录'),
-          [r.status, r.action, r.note, r.error, r.learningOutcome].filter(Boolean).join('\n'), r.createdAt, 'jobs');
+        if (source === 'run') for (const r of d.runs) push(source, r.id, d.jobs.find(j => j.id === r.jobId)?.title || (r.reviewTargets ? '副 API 执行复核' : r.background ? '自然唤醒记录' : '对话执行记录'),
+          [r.status, r.action, r.note, r.error, r.learningOutcome, r.networkReview && 'Magpie 网络回退 · ' + r.networkReview.status,
+            r.networkReview?.reason].filter(Boolean).join('\n'), r.createdAt, 'jobs');
         if (source === 'skill') for (const id of Object.keys(d.learnedSkills || {})) {
           const s = a.skills.read(id); if (s) push(source, id, s.title, `${s.status}\n${s.text}`, s.lastSuccessAt, 'jobs');
         }
