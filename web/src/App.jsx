@@ -8,6 +8,7 @@ import Music from './Music';
 import WorkspaceNav, { pageNames } from './WorkspaceNav';
 import Overview from './Overview';
 import RelationshipGraph from './RelationshipGraph';
+import { useGoalBook } from './goalBook';
 import { workbenchTaskFilter } from '../../src/shared/task-visibility.js';
 import Chat from './Chat';
 import Tasks, { TaskEditor } from './Tasks';
@@ -68,8 +69,9 @@ function App() {
   const [checklistRequest, setChecklistRequest] = useState(null);
   const [assistant, setAssistant] = useState(null);
   const [pageFocus, setPageFocus] = useState(null);
-  const assistWith = (targetId, title) => setAssistant({ page, targetId, title, open: true });
-  useEffect(() => setAssistant(null), [page]);
+  const assistWith = (targetId, title, section, prompt) => setAssistant({ page, targetId, title, section, prompt, open: true });
+  const goalBook = useGoalBook(state, !!state && (page === 'graph' || page === 'tasks' || records.some(r => r.source === 'task')));
+  useEffect(() => setAssistant(null), [page, graphEntry]);
   const recordRequest=useRef(0), notificationRequest=useRef(0);
   const closeMobile=useCallback(()=>setMobile(false),[]);
   useEffect(()=>{
@@ -108,7 +110,7 @@ function App() {
       if(focusRef)hash='#habit='+encodeURIComponent(focusRef);
     }
     if(location.hash!==hash)history.pushState(null,'',hash);
-    if(name==='graph' && focusRef)setGraphEntry({ref:focusRef});
+    if(name==='graph')setGraphEntry({ref:focusRef});
     setPage(name);setMobile(false);
   },[leaveRecords]);
   const openGraph=useCallback(ref=>go('graph',ref),[go]);
@@ -245,7 +247,7 @@ function App() {
       else if(id)void openNotification(id).catch(e=>toast(e.message,true));
       else if(params.has('habit')){setHabitEntry(habitEntryFromId(params.get('habit')));setPage('habits');}
       else if(params.has('graph')){setGraphEntry({ref:params.get('graph')});setPage('graph');}
-      else{const name=location.hash.slice(1)||'overview';if(pageNames.has(name)){if(name==='habits')setHabitEntry(null);setPage(name);}}};
+      else{const name=location.hash.slice(1)||'overview';if(pageNames.has(name)){if(name==='habits')setHabitEntry(null);if(name==='graph')setGraphEntry({ref:''});setPage(name);}}};
     const notificationClick=event=>{
       if(event.data?.type!=='open-reminder' || !event.data.id)return;
       event.ports[0]?.postMessage('received');
@@ -257,9 +259,15 @@ function App() {
   if(!state)return <div className="startup"><img src="/icon.svg" alt=""/><h1>CyberBoss</h1><p>{connectionError||'正在连接你的本地工作台…'}</p>{connectionError&&<button onClick={()=>void refresh()}>重新连接</button>}</div>;
   const visibleTasks = tasks.filter(workbenchTaskFilter(state.jobs));
   const noteRevision = state.noteRevision;
-  const value={state,connected,refresh,tasks:visibleTasks,hiddenTaskCount:tasks.length-visibleTasks.length,taskLoading,taskError,includeCompleted,setIncludeCompleted,refreshTasks,go,ask,draft,clearDraft,toast,openMessage,readReminder,openInbox,enablePush,notificationStatus,selectedJob,setSelectedJob,openJob,editJob,acknowledgeJob,openTask,openTool,openGuide,openNote,openSource,openGraph,messageFocus,noteRevision,assistWith,setPageFocus};
+  const value={state,connected,refresh,tasks:visibleTasks,goalBook,hiddenTaskCount:tasks.length-visibleTasks.length,taskLoading,taskError,includeCompleted,setIncludeCompleted,refreshTasks,go,ask,draft,clearDraft,toast,openMessage,readReminder,openInbox,enablePush,notificationStatus,selectedJob,setSelectedJob,openJob,editJob,acknowledgeJob,openTask,openTool,openGuide,openNote,openSource,openGraph,messageFocus,noteRevision,assistWith,setPageFocus};
   const showAssistant = page !== 'overview' && page !== 'chat';
   const assistantOpen = assistant?.page === page && assistant.open;
+  const assistantFocus = assistant?.targetId || assistant?.section ? assistant : pageFocus;
+  let clearFocus = assistant?.targetId ? () => assistWith() : null;
+  if (assistantFocus?.section === 'goals') {
+    if (assistantFocus.targetId) clearFocus = () => assistWith(undefined, '全部目标', 'goals');
+    else if (pageFocus?.section !== 'goals') clearFocus = () => assistWith();
+  }
   const toggleAssistant = () => setAssistant({ ...assistant, page, open: !assistantOpen });
   const unread=state.inbox.unread;
   return <Workbench.Provider value={value}><div className="app-shell">
@@ -287,8 +295,7 @@ function App() {
       <Chat active={page==='chat'}/>
       {showAssistant && <div className="assistant-slot">
         <PageAssistant key={page} page={page} open={assistantOpen} close={toggleAssistant}
-          focus={assistant?.targetId ? assistant : pageFocus}
-          clearFocus={assistant?.targetId ? () => assistWith() : null}/>
+          focus={assistantFocus} clearFocus={clearFocus}/>
       </div>}
       <div className={`page-content page-${page}`} hidden={page==='chat'}><Procrastination key={guideEntry?.key||'general'} entry={guideEntry} active={page==='start-guide'} startBreathing={startBreathing}/><DecisionGuide active={page==='decisions'} matrixEntry={matrixEntry}/>{page==='overview'&&<Overview/>}{page==='tasks'&&<Tasks/>}{page==='tools'&&<Toolbox/>}{page==='memory'&&<Memory/>}
         {page==='habits'&&<Habits entry={habitEntry} onCloseEntry={closeHabitEntry}/>}

@@ -2,6 +2,11 @@ const object = properties => ({ type: "object", properties, additionalProperties
 const string = { type: "string" };
 const { observationKind } = require('./observations');
 const TOOLS = [
+  { name: 'cb_goals', description: 'Chat only. Organize goals and ordered steps without altering OpenTodo. list for goal summaries, get(id) for complete steps, tasks(offset?,includeCompleted?) for visible task IDs and memberships, page with nextOffset. save(title,outcome,steps) creates a goal. save(id,version,...) edits it. If changing steps send the entire ordered array, keeping existing step ids and unrelated links. Each step has title, criterion and taskIds (existing IDs only, at most once per goal, reuse across goals). Leave taskIds empty for missing work and ask the user to confirm in the UI. Never create tasks in a planning turn.',
+    inputSchema: { ...object({ action: { enum: ['list','get','tasks','save'] }, id:string, version:{type:'integer'},
+      offset:{type:'integer'}, includeCompleted:{type:'boolean'}, title:string, outcome:string,
+      steps:{type:'array',items:{...object({id:string,title:string,criterion:string,taskIds:{type:'array',items:string}}),required:['title','taskIds']}}
+    }), required:['action'] } },
   { name: 'cb_music', description: 'Chat only. Personal music library. list(query? or id?) reads songs and versions. search(query) finds Bilibili videos via local MCP. save(title,artist?,group?,note?,link?) adds a song. To update pass id and version plus only changed fields. link accepts a BV id or Bilibili video URL including part p. Use one video per song, never invent IDs.',
     inputSchema: { ...object({ action:{enum:['list','search','save']}, query:string, id:string, version:{type:'integer'},
       title:string, artist:string, group:string, note:string, link:string }), required:['action'] } },
@@ -65,6 +70,11 @@ class DesktopTools {
   }
   listTools() { return [...TOOLS, ...this.taskTools]; }
   async invokeTool(name, args = {}, actor = 'agent') {
+    if (name === 'cb_goals') return this.work.app.goals.invoke(args, actor, this.work.app);
+    if (actor === 'agent' && name.startsWith('opentodo_') && !/^opentodo_(list|get|search|today)_/.test(name)
+      && this.work.app.goals.restrictsTasks(this.store)) {
+      throw new Error('整理目标时只可关联已有待办。缺少的步骤请留空 taskIds，由用户在页面确认创建。');
+    }
     if (name === 'cb_music') return require('./music').musicTool(this.work.app, args, actor);
     if (name === 'cb_checklists') return this.work.app.checklists.invoke(args, actor, this.work.app);
     if (name === 'cb_workspace') return require('./page-actions').workspaceTool(this.work.app, args);

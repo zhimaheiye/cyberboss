@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, ArrowUpRight, ChevronRight, Focus, Link2, Network, Search } from 'lucide-react';
+import { ArrowLeft, ArrowUpRight, ChevronRight, Focus, Link2, Network, Search, Target } from 'lucide-react';
+import { GoalAI, GoalLinks, GoalMap } from './Goals';
 import GraphCanvas from './GraphCanvas';
 import { Connections } from './Search';
 import { api, Button, Dialog, useWorkbench, usePageFocus } from './shared';
@@ -81,6 +82,7 @@ function NodeDetail({ node, neighbors, choose, preview, showDirectory, center, e
     <div className="rg-detail-heading">
       <div className="rg-meta"><Kind source={node.source}/>{node.archived && <small>已归档</small>}{node.completed && <small>已完成</small>}</div>
       <h2>{node.title}</h2>
+      {node.source === 'task' && <GoalLinks task={node}/>}
       <div className="rg-detail-actions">
         <Button onClick={() => openSource(node)}>打开原记录<ArrowUpRight size={14}/></Button>
         {center !== node.ref && neighbors.length > 0 && <Button onClick={() => enterLocal(node.ref)}><Focus size={14}/>以此为中心</Button>}
@@ -99,6 +101,22 @@ function NodeDetail({ node, neighbors, choose, preview, showDirectory, center, e
 }
 
 export default function RelationshipGraph({ entry, active, obscured }) {
+  const { openGraph } = useWorkbench();
+  const goals = !entry?.ref || entry.ref.startsWith('goal:');
+  return <div className="relationship-graph" hidden={!active}>
+    <div className="goal-top goal-switch">
+      <div className="segmented" role="group" aria-label="图谱视图">
+        <button type="button" aria-pressed={goals} className={goals ? 'selected' : ''} onClick={() => openGraph('goal:all')}><Target size={15}/>目标路径</button>
+        <button type="button" aria-pressed={!goals} className={!goals ? 'selected' : ''} onClick={() => openGraph('network')}><Network size={15}/>关联全图</button>
+      </div>
+      <GoalAI/>
+    </div>
+    {active && goals && <GoalMap selection={entry?.ref?.slice(5) || 'all'}/>}
+    <NetworkView active={active && !goals} entry={goals ? null : entry} obscured={obscured}/>
+  </div>;
+}
+
+function NetworkView({ entry, active, obscured }) {
   const { state, noteRevision, openSource, toast } = useWorkbench();
   const visibility = JSON.stringify([...hiddenWorkbenchTaskIds(state.jobs)].sort());
   const [data, setData] = useState(null), [error, setError] = useState(''), [attempt, setAttempt] = useState(0), [loading, setLoading] = useState(false);
@@ -122,7 +140,7 @@ export default function RelationshipGraph({ entry, active, obscured }) {
   }, [active, entry, state.toolboxRevision, state.taskRevision, noteRevision, visibility, attempt]);
   useEffect(() => {
     if (!active || !entry || appliedEntry.current === entry || !data) return;
-    if (!entry.ref) {
+    if (!entry.ref || entry.ref === 'network') {
       setTrail([]); setSelected(null); setFocus(null); setQuery(''); setPreview(null); setRevealedRef(null);
       appliedEntry.current = entry; return;
     }

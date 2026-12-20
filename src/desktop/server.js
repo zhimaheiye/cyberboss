@@ -264,6 +264,7 @@ async function startDesktop(config) {
           default: return json(res, 404, { error: "没有此接口" });
         }
         const readOnlyTool = url.pathname === "/api/tool" && (
+          body.name === 'cb_goals' && body.args?.action === 'tasks' ||
           /^opentodo_(list|get|search|today)_/.test(body.name || "") || ["list", "get", "read", "search", "related", "status"].includes(body.args?.action));
         if (!readOnlyTool) changed();
         return json(res, 200, result ?? { ok: true });
@@ -274,6 +275,7 @@ async function startDesktop(config) {
       const assets = { "/": ["index.html", "text/html; charset=utf-8"],
         "/style.css": ["style.css", "text/css; charset=utf-8"], "/sw.js": ["sw.js", "text/javascript; charset=utf-8"],
         "/views.css": ["views.css", "text/css; charset=utf-8"], "/graph.css": ["graph.css", "text/css; charset=utf-8"],
+        "/goals.css": ["goals.css", "text/css; charset=utf-8"],
         "/habits.css": ["habits.css", "text/css; charset=utf-8"],
         "/decision-matrix.css": ["decision-matrix.css", "text/css; charset=utf-8"],
         "/manifest.webmanifest": ["manifest.webmanifest", "application/manifest+json"], "/icon.svg": ["icon.svg", "image/svg+xml"] };

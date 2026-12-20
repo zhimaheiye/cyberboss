@@ -20,6 +20,7 @@ const { Breathing } = require("./breathing");
 const { AnswerBook } = require("./answer-book");
 const { Habits } = require('./habits');
 const { Checklists } = require('./checklists');
+const { Goals } = require('./goals');
 const { orderedPanelItems } = require('./panel');
 const { DecisionGuide } = require('./decision-guide');
 const { DecisionMatrices } = require('./decision-matrices');
@@ -49,6 +50,7 @@ class DesktopApp {
     this.answerBook = new AnswerBook(dir);
     this.habits = new Habits(dir);
     this.checklists = new Checklists(dir);
+    this.goals = new Goals(dir);
     this.pageRevisions = {};
     this.decisionGuide = new DecisionGuide(dir);
     this.decisionMatrices = new DecisionMatrices(dir);
@@ -96,6 +98,7 @@ class DesktopApp {
       toolboxRevision: this.toolbox.revision, noteRevision: this.store.noteRevision, habitsRevision: this.habits.revision,
       pageRevisions: this.pageRevisions,
       checklistRevision: this.checklists.revision, checklistOpen: this.checklists.openRequest,
+      goalRevision: this.goals.revision,
       indexing: this.retrieval.progress, retention: this.retention.view(),
       threadMaintenance: this.threadMaintenance.view(), moraine: this.moraine.view() };
   }

@@ -115,17 +115,31 @@ export default function PageAssistant({ date, open, page = 'overview', focus, cl
   const targetId = focus?.targetId;
   const section = focus?.section;
   const explicitTarget = clearFocus ? targetId : undefined;
+  const usedPrompt = useRef(null);
+  useEffect(() => {
+    if (!focus?.prompt && usedPrompt.current) {
+      const old = usedPrompt.current.text;
+      setValue(previous => previous === old ? '' : previous);
+      usedPrompt.current = null;
+    }
+    if (open && focus?.prompt && usedPrompt.current !== focus.prompt) {
+      const old = usedPrompt.current?.text;
+      usedPrompt.current = focus.prompt;
+      setValue(previous => !previous || previous === old ? focus.prompt.text : previous);
+    }
+  }, [open, focus?.prompt]);
   useEffect(() => {
     if (!open) setListening(false);
     else {
       input.current?.focus({ preventScroll: true });
       input.current?.scrollIntoView({ block: 'center' });
     }
-  }, [open, explicitTarget]);
+  }, [open, explicitTarget, focus?.prompt]);
   if (!open) return null;
   const start = state.messages.findLastIndex(m => m.kind === 'topic') + 1;
   const turns = state.messages.slice(start).filter(m => m.role === 'user' && (
     page === 'overview' ? m.panelDate : m.pageContext?.page === page &&
+      (section !== 'goals' || m.pageContext.section === 'goals') &&
       (!targetId || m.pageContext.targetId === targetId || (page === 'checklists' && !m.pageContext.targetId))
   )).slice(-2);
   async function send(event) {
@@ -159,7 +173,8 @@ export default function PageAssistant({ date, open, page = 'overview', focus, cl
     {turns.map(message => <PanelTurn key={message.id} message={message}/>)}
     <form onSubmit={send}>
       <textarea ref={input} rows={2} maxLength={50000} aria-label="告诉 AI 你想做什么"
-        placeholder={page === 'checklists' && targetId ? '比如：把第一步和第三步勾上，或在末尾加一步。'
+        placeholder={section === 'goals' ? '说说想达成什么，或让我把已有待办按目标整理。'
+          : page === 'checklists' && targetId ? '比如：把第一步和第三步勾上，或在末尾加一步。'
           : page === 'music' && targetId ? '帮我把这首歌换成原唱的录音室版。'
           : page === 'habits' && targetId ? '把上周一到昨天全部标为完成。' : examples[page]}
         value={value} readOnly={listening || sending} onChange={event => setValue(event.target.value)}
@@ -171,7 +186,8 @@ export default function PageAssistant({ date, open, page = 'overview', focus, cl
         }}/>
       <div className="actions">
         <small>{listening ? '正在听，结束口述后可以修改文字' :
-          (date ? '默认日期 ' + date + ' · 发送后直接安排' : '按你的要求操作 · 可在这里继续对话') + (Speech ? '' : ' · 按 Win + H 口述')}</small>
+          (section === 'goals' ? '直接整理目标和归属 · 新增待办由你确认' :
+            date ? '默认日期 ' + date + ' · 发送后直接安排' : '按你的要求操作 · 可在这里继续对话') + (Speech ? '' : ' · 按 Win + H 口述')}</small>
         {Speech && !sending && <Dictation input={input} value={value} onChange={setValue} listening={listening}
           setListening={setListening} onError={setError}/>}
         <button type="submit" disabled={!value.trim() || listening || sending}>

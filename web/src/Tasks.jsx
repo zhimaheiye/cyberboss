@@ -1,5 +1,7 @@
 import React, { useRef, useState } from 'react';
-import { Plus, Search, Check, RotateCcw, ExternalLink, CalendarDays, RefreshCw, History, Compass, Network, Columns3, List, ArrowLeft, Pencil, Bell } from 'lucide-react';
+import { Plus, Search, Check, RotateCcw, ExternalLink, CalendarDays, RefreshCw, History, Compass, Network, Columns3, List, ArrowLeft, Pencil, Bell, Target } from 'lucide-react';
+import { GoalBoard, GoalLinks, GoalAI } from './Goals';
+import { addToGoal, useGoalWrite } from './GoalDialogs';
 import { AskAbout } from './PageAssistant';
 import { useWorkbench, api, tool, titleOf, descriptionOf, localDate, Button, Badge, Dialog, Form, Field, openTaskBoard, fmt, labels } from './shared';
 import TaskHistory, { completionAuthor } from './TaskHistory';
@@ -100,6 +102,7 @@ export function TaskEditor({ task, onSaved, close, reminder, reminderReturnLabel
       </div>
       {reminder && <details className="task-reminder-original"><summary><Bell size={14}/>提醒原文 <small>{fmt(reminder.createdAt)}</small></summary>
         <p className="preserve-lines"><LinkText text={reminder.text}/></p></details>}
+      <GoalLinks task={task} editable/>
       <Connections sourceRef={ref} title={title} onChat={onLeave}/>
       <TaskReminders task={task}/>
       <div className="actions task-detail-links">
@@ -115,8 +118,10 @@ export function TaskEditor({ task, onSaved, close, reminder, reminderReturnLabel
   </Dialog>;
 }
 export default function Tasks() {
-  const { tasks, hiddenTaskCount, taskError, taskLoading, includeCompleted, setIncludeCompleted, refreshTasks, go, openTask } = useWorkbench();
-  const [query, setQuery] = useState(''), [view,setView] = useState('board'), [createKey,setCreateKey]=useState(0);
+  const { tasks, goalBook, hiddenTaskCount, taskError, taskLoading, includeCompleted, setIncludeCompleted, refreshTasks, go, openTask, toast } = useWorkbench();
+  const writeGoal = useGoalWrite();
+  const [query, setQuery] = useState(''), [view,setView] = useState('goals'), [createKey,setCreateKey]=useState(0);
+  const byGoal = view === 'goals';
   const [reviewAI, setReviewAI] = useState(false), [historyTask, setHistoryTask] = useState(null);
   const creation = useRef(null);
   const today = localDate();
@@ -132,22 +137,46 @@ export default function Tasks() {
     <Form key={createKey} className="quick-create task-composer" submit={<><Plus size={16}/>添加待办</>} onSave={async data => {
       const item = { title:data.get('title'), description:data.get('description')||'', ...(data.get('date') ? { due:{ date:data.get('date'),...(data.get('time')?{time:data.get('time'),tz:'Asia/Shanghai'}:{}) } } : {}) };
       const signature=JSON.stringify(item); if (creation.current?.signature !== signature) creation.current={ signature,id:crypto.randomUUID() };
-      await tool('opentodo_create_tasks',{ items:[item],client_request_id:creation.current.id }); creation.current=null; setCreateKey(k=>k+1); await refreshTasks();
-    }}><input name="title" aria-label="新待办标题" placeholder="添加一件想做的事…" required maxLength={300}/><details><summary>日期与说明</summary><TaskDateFields initialDate={localDate()}/><Field label="说明"><textarea name="description" rows={3} maxLength={20000}/></Field></details></Form>
+      const [goalId, stepId] = (data.get('destination') || '').split('/');
+      const goal = goalBook.current.find(p => p.goal.id === goalId)?.goal;
+      const result = await tool('opentodo_create_tasks',{ items:[item],client_request_id:creation.current.id });
+      creation.current=null; setCreateKey(k=>k+1);
+      if (goal) {
+        const receipt = result.results?.[0];
+        try {
+          if (receipt?.status !== 'created' || !receipt.id) throw new Error('没有收到创建成功回执，请先查找这条待办');
+          await writeGoal(addToGoal(goal, stepId, receipt.id, item.title), '待办已加入「' + goal.title + '」');
+        } catch (error) {
+          toast('未能关联目标，请先查看待办，避免重复添加。' + error.message, true);
+        }
+      }
+      await refreshTasks();
+    }}><input name="title" aria-label="新待办标题" placeholder="添加一件想做的事…" required maxLength={300}/>
+      <details><summary>目标、日期与说明</summary>
+        {!!goalBook.current.length && <Field label="加入目标"><select name="destination" defaultValue="">
+          <option value="">暂不归类</option>
+          {goalBook.current.map(({goal}) => <optgroup key={goal.id} label={goal.title}>
+            <option value={goal.id}>{goal.title} · 新增一步</option>
+            {goal.steps.map((s,i) => <option key={s.id} value={goal.id + '/' + s.id}>{goal.title} · {i + 1}. {s.title}</option>)}
+          </optgroup>)}
+        </select></Field>}
+        <TaskDateFields initialDate={localDate()}/><Field label="说明"><textarea name="description" rows={3} maxLength={20000}/></Field>
+      </details></Form>
     <div className="collection-bar">
-      <div className="search-input"><Search size={16}/><input type="search" aria-label="搜索待办" placeholder="搜索标题或说明" value={query} onChange={e => setQuery(e.target.value)}/></div>
-      <label className="check"><input type="checkbox" checked={includeCompleted} onChange={e => {setIncludeCompleted(e.target.checked);if(!e.target.checked)setReviewAI(false);}}/>包含已完成</label>
-      <label className="check"><input type="checkbox" checked={reviewAI} onChange={e=>{setReviewAI(e.target.checked);if(e.target.checked)setIncludeCompleted(true);}}/>核查 AI 完成</label>
-      <div className="collection-bar-end"><div className="segmented" role="group" aria-label="待办视图">{[['board','看板',Columns3],['list','列表',List]].map(([id,label,Icon])=><button key={id} type="button" aria-pressed={view===id} className={view===id?'selected':''} onClick={()=>setView(id)}><Icon size={14}/>{label}</button>)}</div>
-      <Button className="icon-button" onClick={refreshTasks} disabled={taskLoading} title="刷新待办" aria-label="刷新待办"><RefreshCw size={16}/></Button></div>
+      <div className="search-input"><Search size={16}/><input type="search" aria-label="搜索待办" placeholder={byGoal ? '搜索目标、步骤或待办' : '搜索标题或说明'} value={query} onChange={e => setQuery(e.target.value)}/></div>
+      {!byGoal && <><label className="check"><input type="checkbox" checked={includeCompleted} onChange={e => {setIncludeCompleted(e.target.checked);if(!e.target.checked)setReviewAI(false);}}/>包含已完成</label>
+      <label className="check"><input type="checkbox" checked={reviewAI} onChange={e=>{setReviewAI(e.target.checked);if(e.target.checked)setIncludeCompleted(true);}}/>核查 AI 完成</label></>}
+      <div className="collection-bar-end"><div className="segmented" role="group" aria-label="待办视图">{[['goals','按目标',Target],['board','看板',Columns3],['list','列表',List]].map(([id,label,Icon])=><button key={id} type="button" aria-pressed={view===id} className={view===id?'selected':''} onClick={()=>setView(id)}><Icon size={14}/>{label}</button>)}</div>
+      <Button className="icon-button" onClick={() => { goalBook.reload(); return refreshTasks(); }} disabled={taskLoading} title="刷新待办" aria-label="刷新待办"><RefreshCw size={16}/></Button></div>
     </div>
     <div className="task-collection-links">
-      <span role="status">{taskLoading?'正在读取待办…':taskError?'':`${filtered.length} 项待办`}</span>
+      <span role="status">{byGoal ? (goalBook.error || goalBook.loading ? '' : `${goalBook.tasks.filter(t => !t.completed).length} 项未完成 · ${goalBook.loose.length} 项待整理`) : taskLoading?'正在读取待办…':taskError?'':`${filtered.length} 项待办`}</span>
+      {!byGoal && <GoalAI/>}
       <Button className="text-button" onClick={openTaskBoard}><ExternalLink size={14}/>完整看板与日历</Button>
       <Button className="text-button" onClick={()=>go('jobs')}>查看托管事项{hiddenTaskCount > 0 ? `（${hiddenTaskCount} 条关联待办已隐藏）` : ''}</Button>
     </div>
-    {taskError && <div className="alert error" role="alert">{taskError}</div>}
-    {(!taskLoading || tasks.length>0) && <div className={view==='board'?'task-board':'task-list'}>{groups.map(([id,label,items])=>
+    {!byGoal && taskError && <div className="alert error" role="alert">{taskError}</div>}
+    {byGoal ? <GoalBoard query={query}/> : (!taskLoading || tasks.length>0) && <div className={view==='board'?'task-board':'task-list'}>{groups.map(([id,label,items])=>
       <TaskGroup key={id} id={id} label={label} items={items} open={openTask} history={setHistoryTask}/>
     )}</div>}
     {historyTask&&<Dialog title={`完成与更正 · ${titleOf(historyTask)}`} onClose={()=>setHistoryTask(null)} wide><TaskHistory taskId={historyTask.id}/></Dialog>}</div>;
@@ -175,6 +204,7 @@ function TaskCard({task,open,history}) {
       <Button className="task-title" onClick={() => open(task.id)}>{title}</Button>
     </div>
     {description && <p className="line-clamp"><LinkText text={description}/></p>}
+    <GoalLinks task={task}/>
     {task.completed && <div className="task-completion"><Badge>{completionAuthor(task.completionRecord)}</Badge>
       <small title={task.completed_at}>{fmt(task.completed_at)}</small>
       {task.completionRecord?.actor!=='user' && <Button onClick={()=>confirm(task)}>我确认已完成</Button>}
