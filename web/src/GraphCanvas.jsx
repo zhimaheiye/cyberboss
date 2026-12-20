@@ -1,34 +1,35 @@
 import React, { useLayoutEffect, useRef, useState } from 'react';
 import cytoscape from 'cytoscape';
 import { forceCollide, forceLink, forceManyBody, forceSimulation, forceX, forceY } from 'd3-force';
-import { Maximize, Minus, Network, Pause, Play, Plus } from 'lucide-react';
+import { Minus, Network, Plus } from 'lucide-react';
+
+export const graphColors = {
+  goal: '#998bc2', step: '#8ba6c8', task: '#cf8da6', shared: '#d7a365',
+  done: '#88b19e', tool: '#8ba6c8', note: '#d7a365',
+};
 
 const style = [
   { selector: 'node', style: {
-    width: 'data(size)', height: 'data(size)', 'background-color': '#537f69',
-    'border-width': 2, 'border-color': '#ffffff', label: 'data(label)',
-    'font-family': '"Segoe UI", "Microsoft YaHei", sans-serif', 'font-size': 12,
-    color: '#35463e', 'text-valign': 'bottom', 'text-margin-y': 4,
-    'text-outline-width': 2, 'text-outline-color': '#fafbf8', 'min-zoomed-font-size': 8,
+    width: 'data(size)', height: 'data(size)', 'background-color': 'data(color)',
+    'border-width': 1.2, 'border-color': '#ffffff', 'border-opacity': .72,
+    'overlay-color': '#676d9d', 'overlay-padding': 5,
   } },
-  { selector: 'node[kind = "tool"]', style: { shape: 'round-rectangle', 'background-color': '#557c9b' } },
-  { selector: 'node[kind = "note"]', style: { shape: 'diamond', 'background-color': '#af7c44' } },
-  { selector: 'node[degree >= 4]', style: { 'font-size': 14, 'font-weight': 'bold' } },
-  { selector: 'edge', style: { width: 1.4, 'line-color': '#abc1b4', 'curve-style': 'bezier' } },
-  { selector: 'edge[status = "suggested"]', style: { 'line-style': 'dashed', 'line-color': '#ab9280' } },
-  { selector: '.subdued', style: { opacity: 0.24, 'text-opacity': 0 } },
-  { selector: 'edge.incident', style: { width: 2.6, 'line-color': '#568475', 'z-index': 2 } },
-  { selector: 'node.neighbor', style: { 'min-zoomed-font-size': 0, 'z-index': 3 } },
-  { selector: 'node.current', style: { 'border-color': '#263e34', 'border-width': 3.5, 'font-weight': 'bold', 'font-size': 15, 'min-zoomed-font-size': 0, 'z-index': 5 } },
+  { selector: 'edge', style: { width: 1.05, 'line-color': '#7e89b2', opacity: .28, 'curve-style': 'bezier', events: 'no' } },
+  { selector: 'edge[status = "suggested"]', style: { 'line-style': 'dashed', 'line-dash-pattern': [4, 3] } },
+  { selector: 'node.subdued', style: { opacity: .24 } },
+  { selector: 'edge.subdued', style: { opacity: .05 } },
+  { selector: 'edge.incident', style: { width: 1.65, 'line-color': '#6677a4', opacity: .72, 'z-index': 2 } },
+  { selector: 'node.neighbor', style: { 'z-index': 3 } },
+  { selector: 'node.current', style: { 'border-color': '#46557c', 'border-opacity': 1, 'border-width': 2.2,
+    'underlay-color': '#9a9ecc', 'underlay-opacity': .22, 'underlay-padding': 6, 'underlay-shape': 'ellipse', 'z-index': 5 } },
 ];
 
 function elementsFor(view) {
   return {
-    nodes: view.nodes.map(({ ref, source, title }) => {
-      const chars = Array.from(title);
+    nodes: view.nodes.map(({ ref, source, title, tone }) => {
       const degree = view.links.get(ref)?.length || 0;
-      return { data: { id: ref, kind: source, title, degree, size: 17 + Math.min(23, 3 * Math.sqrt(degree)),
-        label: chars.length > 14 ? chars.slice(0, 14).join('') + '…' : title } };
+      const size = (source === 'goal' ? 31 : 21) + Math.min(10, 2 * Math.sqrt(degree));
+      return { data: { id: ref, title, degree, size, kind: source, color: graphColors[tone || source] } };
     }),
     edges: view.edges.map(edge => ({ data: { id: 'edge:' + edge.id, source: edge.fromRef, target: edge.toRef, status: edge.status } })),
   };
@@ -95,7 +96,7 @@ function createCanvas(container, callbacks, showZoom, showPreview) {
     });
   }
   function resume() {
-    if (!active || !simulation || particles.size < 2 || paused || document.hidden || simulation.alpha() <= simulation.alphaMin()) return;
+    if (!active || !simulation || particles.size < 2 || paused || (selected && !grabbed) || document.hidden || simulation.alpha() <= simulation.alphaMin()) return;
     if (media.matches) {
       simulation.stop().tick(particles.size > 600 ? 24 : 60).alpha(0);
       paint();
@@ -104,13 +105,20 @@ function createCanvas(container, callbacks, showZoom, showPreview) {
   }
   function highlight(force = false) {
     const ref = [preview, hovered, selected].find(id => id && cy.hasElementWithId(id));
-    showPreview(ref && (ref === preview || ref === hovered) ? cy.getElementById(ref).data('title') : '');
+    showPreview(ref ? cy.getElementById(ref).data('title') : '');
     if (!force && ref === highlighted) return;
     highlighted = ref;
     cy.batch(() => {
       cy.elements().removeClass('subdued current neighbor incident');
       if (!ref) return;
-      const node = cy.getElementById(ref), group = node.closedNeighborhood();
+      const node = cy.getElementById(ref);
+      let group = node.closedNeighborhood();
+      // Follow the path through the step, without crossing into a sibling
+      // task or another goal via a shared result.
+      if (node.data('kind') === 'goal') group = group.union(node.successors());
+      if (node.data('kind') === 'task' && group.nodes('[kind = "step"]').length) {
+        group = group.union(node.predecessors());
+      }
       cy.elements().difference(group).addClass('subdued');
       group.nodes().addClass('neighbor'); group.edges().addClass('incident');
       node.addClass('current');
@@ -211,7 +219,14 @@ function createCanvas(container, callbacks, showZoom, showPreview) {
   document.addEventListener('visibilitychange', visibility);
   function resize() {
     if (!active || !container.clientWidth || !container.clientHeight) return;
-    cy.resize(); if (cameraUntouched) fit();
+    cy.resize();
+    if (cameraUntouched) fit();
+    else if (selected && cy.hasElementWithId(selected)) {
+      const point = cy.getElementById(selected).renderedPosition();
+      const offset = (x, limit) => Math.max(32, Math.min(x, limit - 32)) - x;
+      const x = offset(point.x, cy.width()), y = offset(point.y, cy.height());
+      if (x || y) cy.panBy({ x, y });
+    }
   }
   const observer = new ResizeObserver(resize);
   observer.observe(container);
@@ -223,8 +238,10 @@ function createCanvas(container, callbacks, showZoom, showPreview) {
       else { simulation?.stop(); release(); hovered = null; highlight(); }
     },
     mark(ref, previewRef) {
-      if (selected && !ref) resume();
+      const previous = selected;
       selected = ref; preview = previewRef;
+      if (ref) simulation?.stop();
+      else if (previous) resume();
       if (previewRef) cameraUntouched = false;
       highlight();
     },
@@ -274,14 +291,13 @@ export default function GraphCanvas({ view, selectedRef, previewRef, onSelect, o
   }
   return <div className="rg-stage">
     <div className="rg-canvas" ref={surface} tabIndex={0} role="group" aria-label="关系图。方向键平移，加减号缩放，Home 适应视野。可在节点目录查找记录。" onKeyDown={keyboard}/>
-    {previewTitle && <div className="rg-hover-label" aria-hidden="true">{previewTitle}</div>}
-    {!view.nodes.length && <div className="rg-empty"><Network size={28}/><strong>当前范围还没有关联</strong><span>可以切换范围，或在目录里查找记录。</span></div>}
+    {previewTitle && <div className="rg-hover-label" role="status">{previewTitle}</div>}
+    {!view.nodes.length && <div className="rg-empty"><Network size={28}/><strong>当前范围还没有关联</strong><span>可以切换范围，或在「浏览」里查找记录。</span></div>}
     <div className="rg-camera" role="group" aria-label="画布控制">
-      <button type="button" aria-label="缩小" title="缩小" onClick={() => canvas.current.zoomBy(1/1.3)}><Minus size={16}/></button>
-      <output aria-label="当前缩放">{Math.round(zoom * 100)}%</output>
       <button type="button" aria-label="放大" title="放大" onClick={() => canvas.current.zoomBy(1.3)}><Plus size={16}/></button>
-      <button type="button" aria-label="适应视野" title="适应视野" onClick={() => canvas.current.fit()}><Maximize size={16}/></button>
-      <button type="button" className="rg-motion" aria-label="暂停自动布局" aria-pressed={paused} title={paused ? '继续自动布局' : '暂停自动布局'} onClick={() => setPaused(!paused)}>{paused ? <Play size={16}/> : <Pause size={16}/>}</button>
+      <button type="button" aria-label="缩小" title="缩小" onClick={() => canvas.current.zoomBy(1/1.3)}><Minus size={16}/></button>
+      <button type="button" title={'适应视野 · 当前 ' + Math.round(zoom * 100) + '%'} onClick={() => canvas.current.fit()}>适应</button>
+      <button type="button" className="rg-motion" aria-pressed={paused} onClick={() => setPaused(!paused)}>{paused ? '继续布局' : '暂停布局'}</button>
     </div>
   </div>;
 }

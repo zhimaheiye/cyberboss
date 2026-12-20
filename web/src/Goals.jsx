@@ -175,7 +175,7 @@ export function GoalBoard({ query }) {
   return <div className="goal-board">
     {book.current.length ? <div className="goal-top">
       <h2>{plans.length} 个目标</h2>
-      <div className="goal-tags"><Button onClick={() => openGraph('goal:all')}><Network size={15}/>查看目标路径</Button>
+      <div className="goal-tags"><Button onClick={() => openGraph('map:all')}><Network size={15}/>查看目标图谱</Button>
         <GoalAI/><Button onClick={() => setCreate(true)}><Plus size={15}/>新建目标</Button></div>
     </div> : <Welcome create={() => setCreate(true)}/>}
     {!!featured.length && <section className="goal-common">
@@ -194,7 +194,7 @@ export function GoalBoard({ query }) {
       const action = next?.taskIds.map(id => book.byId.get(id)).find(t => t && !t.completed);
       return <article key={goal.id}>
         <div className="goal-top">
-          <Button className="goal-title" onClick={() => openGraph('goal:' + goal.id)}>{goal.title}<ArrowUpRight size={15}/></Button>
+          <Button className="goal-title" onClick={() => openGraph('map:' + goal.id)}>{goal.title}<ArrowUpRight size={15}/></Button>
           <Progress plan={p}/>
         </div>
         {goal.outcome && <p className="line-clamp muted">{goal.outcome}</p>}
