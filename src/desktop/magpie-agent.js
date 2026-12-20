@@ -13,7 +13,7 @@ const CHAT_TOOLS = new Set(['cb_jobs','cb_panel','cb_workspace','cb_habits','cb_
 function readOnlyCall(tool, args) {
   return /^opentodo_(list|get|search|today)_/.test(tool) || tool === 'cb_task_history' || tool === 'cb_verification'
     || ['cb_work', 'cb_skills'].includes(tool) && args.action === 'read'
-    || tool === 'cb_toolbox' && ['list','get','related'].includes(args.action)
+    || tool === 'cb_toolbox' && ['list','get','related','quotas'].includes(args.action)
     || tool === 'cb_goals' && ['list','get','tasks'].includes(args.action)
     || tool === 'cb_observe' && args.action === 'list';
 }
@@ -117,7 +117,7 @@ class MagpieAgent {
             item.arguments = JSON.parse(call.function.arguments || '{}');
             if (!item.arguments || typeof item.arguments !== 'object' || Array.isArray(item.arguments)) throw new Error('工具参数必须是对象');
             if (item.tool === 'cb_work' && !['read','report'].includes(item.arguments.action)
-              || item.tool === 'cb_toolbox' && !['list','get','related'].includes(item.arguments.action)
+              || item.tool === 'cb_toolbox' && !['list','get','related','quotas'].includes(item.arguments.action)
               || item.tool === 'cb_browser' && !browserGuide
               || takeover && item.tool === 'cb_skills' && item.arguments.action !== 'read'
               || takeover && ['cb_skills','cb_work'].includes(item.tool) && item.arguments.jobId && item.arguments.jobId !== run.jobId) throw new Error('此步骤需要主 Agent 处理');

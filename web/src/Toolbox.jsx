@@ -4,11 +4,13 @@ import { useWorkbench, tool, Button, Dialog, Form, Field, Empty, Badge } from '.
 import { Connections } from './Search';
 import { LinkText } from './LocalLinks';
 import ToolEntry from './ToolEntry';
+import {useQuotas, QuotaTabs, QuotaPicker, ToolQuotas, QuotaSummary} from './Quotas';
 import { AskAbout } from './PageAssistant';
 import { toolValidity, validityLabel, units } from '../../src/shared/tool-validity';
 const availability = { unknown: '尚未确认', available: '可用', limited: '有限制', unavailable: '不可用' };
 export function ToolEditor({ item, close, onSaved }) {
   const {toast,refresh}=useWorkbench();
+  const [quotaIds,setQuotaIds]=useState(item.quotaIds || []);
   const [mode,setMode]=useState(item.validity?.mode || '');
   const [start,setStart]=useState(item.validity?.start || '');
   const [expiry,setExpiry]=useState(item.validity?.expiresOn || '');
@@ -21,7 +23,7 @@ export function ToolEditor({ item, close, onSaved }) {
   }
   return <Dialog title={item.id?'编辑工具':'添加工具'} onClose={close} wide><Form onSave={async fields=>{
     const saved = await tool('cb_toolbox',{action:'save',tool:{...item,title:fields.get('title'),description:fields.get('description'),
-      whenToUse:fields.get('whenToUse'),constraints:fields.get('constraints'),locator:fields.get('locator'),
+      whenToUse:fields.get('whenToUse'),constraints:fields.get('constraints'),locator:fields.get('locator'),quotaIds,
       tags:fields.get('tags'),aliases:fields.get('aliases'),availability:fields.get('availability'),archived:item.archived||false,validity:toolValidity(rule)}});
     close();onSaved?.(saved);await refresh();toast('工具已保存');
   }}>
@@ -43,6 +45,7 @@ export function ToolEditor({ item, close, onSaved }) {
       {preview && <output aria-live="polite">{preview}</output>}
     </>}
     {mode && <small>到期日当天起显示为已到期，按北京时间计算。</small>}
+    <QuotaPicker selected={quotaIds} change={setQuotaIds}/>
   </Form></Dialog>;
 }
 export function ToolDetails({item, close, onSaved, originTask, onReturnToTask, onLeave = close}) {
@@ -63,6 +66,7 @@ export function ToolDetails({item, close, onSaved, originTask, onReturnToTask, o
     {item.validity && <p><strong>有效期</strong>　{validityLabel(item.validity)}
       {item.validity.mode === 'duration' && <small>（{item.validity.start} 起，{item.validity.count} {units[item.validity.unit]}）</small>}</p>}
     <div className="actions tool-use-actions"><ToolEntry item={item}/><Button onClick={discuss}>{originTask ? '和 Agent 讨论这项待办' : '用这个工具聊聊'}</Button></div>
+    {!!item.quotaIds?.length && <ToolQuotas ids={item.quotaIds}/>}
     {item.description && <p className="source-text"><LinkText text={item.description}/></p>}
     {[['适用场景',item.whenToUse],['限制与前提',item.constraints]].filter(([,value])=>value).map(([label,value])=><div key={label}><h3>{label}</h3><p className="source-text"><LinkText text={value}/></p></div>)}
     <Connections sourceRef={ref} title={item.title} onChat={onLeave}/>
@@ -83,6 +87,8 @@ export function ToolDetails({item, close, onSaved, originTask, onReturnToTask, o
 
 export default function Toolbox() {
   const { state, openTool } = useWorkbench();
+  const [showQuotas,setShowQuotas]=useState(false);
+  const quotas=useQuotas(showQuotas);
   const [tag,setTag]=useState('');
   const [query, setQuery] = useState(''), [archived, setArchived] = useState(false), [result, setResult] = useState(null), [error, setError] = useState('');
   const [activeQuery,setActiveQuery]=useState(''), [loading,setLoading]=useState(true);
@@ -102,6 +108,8 @@ export default function Toolbox() {
   }
   useEffect(()=>{void load();return ()=>{requests.current++;};},[state.toolboxRevision,activeQuery,archived,tag]);
   return <div className="collection-view">
+    <QuotaTabs open={showQuotas} change={setShowQuotas} quotas={quotas}/>
+    {!showQuotas && <>
     <div className="collection-bar"><form className="collection-search" onSubmit={e=>{
       e.preventDefault();const q=query.trim();if(q===activeQuery)void load();else setActiveQuery(q);
     }}><div className="search-input"><Search size={16}/><input type="search" value={query} onChange={e=>setQuery(e.target.value)} placeholder="搜索名称、用途或别名" aria-label="搜索工具"/></div><button className="secondary">查找</button></form>
@@ -119,11 +127,13 @@ export default function Toolbox() {
       </div>
       <div className="collection-aside"><span className="availability-label" data-state={item.archived?'archived':item.availability}>{item.archived?'已归档':availability[item.availability]}</span>
         {item.validity && <small>{validityLabel(item.validity)}</small>}
+        <QuotaSummary ids={item.quotaIds} data={quotas.data}/>
         <div className="actions"><ToolEntry item={item}/><AskAbout id={item.id} title={item.title}/></div>
       </div>
     </li>)}</ul>}
     {!loading && result && !result.items.length && <Empty title={activeQuery||tag?'没有匹配的工具':'工具箱里还没有工具'}>{activeQuery||tag?'可以调整关键词或标签。':'用「添加工具」记录常用的软件、网站或方法。'}</Empty>}
     {result?.nextOffset!=null && <Button className="collection-more secondary" disabled={loading} onClick={()=>load(result.nextOffset)}>继续浏览工具</Button>}
     {editing && <ToolEditor item={editing} close={() => setEditing(null)} onSaved={() => load()}/>}
+    </>}
   </div>;
 }

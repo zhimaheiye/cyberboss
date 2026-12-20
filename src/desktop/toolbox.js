@@ -10,7 +10,7 @@ const str = (value, max = 6000) => {
 };
 const tags = value => [...new Set((Array.isArray(value) ? value : String(value || '').split(/[,，\n]/)).map(v => str(v, 80)).filter(Boolean))].slice(0, 30);
 class Toolbox {
-  constructor(store) { this.store = store; this.file = path.join(store.dir, 'toolbox.json'); this.revision = 0; }
+  constructor(store, quotas) { this.store = store; this.quotas = quotas; this.file = path.join(store.dir, 'toolbox.json'); this.revision = 0; }
   load() {
     const data = fs.existsSync(this.file) ? JSON.parse(fs.readFileSync(this.file, 'utf8')) : { version: 1, tools: [], links: [] };
     if (data.version !== 1 || !Array.isArray(data.tools) || !Array.isArray(data.links)) throw new Error('工具箱文件格式无法读取，原文件保留');
@@ -46,6 +46,7 @@ class Toolbox {
     return result;
   }
   async invoke(args, actor = 'agent') {
+    if (args.action === 'quotas') return {cards:this.quotas.summary()};
     const data = this.load();
     if (args.action === 'list') {
       const q = str(args.query || '', 2000).toLocaleLowerCase();
@@ -64,12 +65,21 @@ class Toolbox {
       if (input.id && !old) throw new Error('工具条目不存在');
       if (old && input.version !== old.version) throw new Error('工具已修改，请重新读取后保存');
       const merged = { ...old, ...input }, now = new Date().toISOString();
+      if (input.quotaIds !== undefined) {
+        if (!Array.isArray(input.quotaIds)) throw new Error('请选择要引用的额度');
+        const added = input.quotaIds.filter(id=>!old?.quotaIds?.includes(id));
+        if (added.length) {
+          const available = new Set(this.quotas.view().cards.map(card=>card.id));
+          if (added.some(id=>!available.has(id))) throw new Error('额度账号已变化，请重新打开工具设置');
+        }
+      }
       if (!['unknown', 'available', 'limited', 'unavailable'].includes(merged.availability || 'unknown')) throw new Error('可用状态无效');
       const tool = { id: old?.id || crypto.randomUUID(), version: (old?.version || 0) + 1,
         title: str(merged.title || '', 200), description: str(merged.description || '', 20000), whenToUse: str(merged.whenToUse || ''),
         constraints: str(merged.constraints || ''), locator: str(merged.locator || '', 2000), tags: tags(merged.tags), aliases: tags(merged.aliases),
         availability: merged.availability || 'unknown', archived: merged.archived === true,
         validity: toolValidity(merged.validity),
+        ...(merged.quotaIds?.length ? {quotaIds:[...new Set(merged.quotaIds)]} : {}),
         createdAt: old?.createdAt || now, updatedAt: now, createdBy: old?.createdBy || actor, updatedBy: actor };
       if (!tool.title) throw new Error('请填写工具名称');
       if (old) data.tools[data.tools.indexOf(old)] = tool; else data.tools.push(tool);

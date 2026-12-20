@@ -1,0 +1,38 @@
+# AI 额度
+
+入口在工具箱的「AI 额度」。可按账号看剩余量、重置和到期时间。添加或编辑工具时，在「引用 AI 额度」勾选一项或多项。每项额度可以被多个工具共用，工具详情也能刷新相应来源。
+
+## 来源与设置
+
+| 来源 | 数据与操作 |
+| --- | --- |
+| ChatGPT · Codex | 使用本机 Codex 的 ChatGPT 登录，读取 [App Server](https://learn.chatgpt.com/docs/app-server) 的 `account/read` 和 `account/rateLimits/read`。按实际窗口时长显示剩余比例与重置时间，覆盖 Codex 主额度。订阅到期优先用手填日期，缺省时尝试读取邮箱、套餐匹配的本机 ID token 中的 `chatgpt_subscription_active_until`。它是本机记录，可能滞后。缺失时显示未知，不使用令牌失效时间。切换登录邮箱后清除上一账号的别名和手填日期。 |
+| DeepSeek 官方 API | 点卡片设置填写密钥，或在工作台进程环境中配置 `DEEPSEEK_API_KEY`。仅读取[官方余额](https://api-docs.deepseek.com/api/get-user-balance/)，分币种显示总额、赠金和充值。赠金到期日手填，赠金到期不影响充值余额。 |
+| Antigravity | 在本机 Quota Deck 中连接或管理多个账号。独立读取每个已授权账号，沿用原有授权刷新和文件锁。账号停用后不参与推荐。 |
+| Gemini 网页 | 沿用 Quota Deck 浏览器扩展和本机消息桥。刷新读取最近一次网页推送，工作台不操控浏览器。长时间未推送时，在装有扩展的浏览器中打开或刷新 Gemini。 |
+| 手动自定义 | 「手动添加」可创建多个账号，每项可设多个窗口。单位留空时填剩余百分比，填单位时录入剩余量与总量。已关联的手动条目须先解除所有引用才可删除。原 Deck 手动条目也会同步展示，原记录在 Deck 维护。 |
+
+页面可见时每五分钟按需刷新，支持单来源和全部刷新。工具列表、设置与 Agent 只读本地快照。不会调用模型生成内容。读取失败保留上次读数并标明状态。Gemini 超过五分钟、其他自动来源超过十五分钟视为过时，手动条目保留实际记录时间。手动数据跨过重置时间后需更新。
+
+同组有任一限制用完或经过重置时间，该组暂停推荐。Antigravity 区分模型组。仅对有可用余额或窗口、且有已知时间的条目，按下次重置、订阅到期或有余额的赠金到期中最近的时间排序。手填日期按北京时间当天零点计算。工具自身有效期与账号订阅分别维护。建议只帮助选择，不改变模型、计费、路由或登录。
+
+## 本机读取组件
+
+`scripts/quota-deck.rs` 是在兼容的本机 Deck 源码树内构建的 Rust example。依赖该版本已有的多账号、网页桥接和手动条目实现。组件不启动托盘，按指定来源输出卡片字段，不输出登录材料、账号原始 ID、手动备注或上游错误原文。原软件、授权和生成的二进制均保留在本机。
+
+默认两个项目同级，进入 CyberBoss 根目录后可按下列步骤首次生成组件。已存在的 example 须先确认是对应副本，更新时只同步该文件。
+
+```bash
+mkdir -p ../ai-quota-deck/src-tauri/examples
+cp -n scripts/quota-deck.rs ../ai-quota-deck/src-tauri/examples/cyberboss_quota.rs
+cd ../ai-quota-deck/src-tauri
+CARGO_BUILD_JOBS=1 cargo build --release --locked --example cyberboss_quota
+```
+
+默认使用旁边的 `ai-quota-deck/src-tauri/target/release/examples/cyberboss_quota.exe`。可用 `CYBERBOSS_QUOTA_READER` 指定受信任的本地程序路径。该组件不可用时，Codex、DeepSeek、工作台手动条目可独立使用。
+
+## 数据边界
+
+- `src/desktop/quota-readers.js` 负责各来源读取，`quotas.js` 负责快照、设置、时效和排序，`web/src/Quotas.jsx` 提供面板、选择器和工具详情组件。
+- `quotas.json` 仅存本机工作台数据目录。手填密钥用 Windows DPAPI 当前用户保护，页面只读取配置来源。更换设备或 Windows 用户后需重新填写。订阅、标签、快照、授权及密钥均不进入公开仓库。
+- `toolbox.json` 只引用 `quotaIds`。浏览器通过本机 `/api/quotas` 读取、刷新和管理设置。Agent 通过 `cb_toolbox` 的 `quotas` 读取额度摘要，含用户设置的别名，不附带 Deck 账号标签或密钥。
