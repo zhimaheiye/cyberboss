@@ -1,3 +1,28 @@
+.wish-mark { width:17px; line-height:17px; text-align:center; font:600 15px/17px serif; }
+.wish-page { display:grid; gap:18px; overflow-wrap:anywhere; grid-template-columns:minmax(0,1fr); }
+.wish-focus,.wish-row,.wish-actions { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; }
+.wish-actions { justify-content:flex-start; gap:6px; }
+.wish-page .wish-focus { background:var(--soft); border-color:#d3e3d6; color:var(--accent); }
+.wish-page .wish-focus h2 { margin-bottom:5px; font-size:14px; font-weight:500; }
+.wish-focus strong,.wish-draw strong { display:block; font-size:clamp(20px,2vw,26px); line-height:1.5; }
+.wish-focus p,.wish-page .wish-list p,.wish-page .wish-draw p { margin-top:8px; color:var(--muted); font-size:13px; }
+.wish-columns { display:grid; gap:18px; grid-template-columns:minmax(270px,2fr) minmax(0,3fr); align-items:start; }
+.wish-fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; align-items:start; }
+.wish-fields .field { min-width:0; }
+.wish-page .wish-draw { background:#fffaf0; border-color:#eadfc8; }
+.wish-draw .wish-actions { margin-top:18px; }
+.wish-draw .wish-count { color:#865423; font-size:32px; font-variant-numeric:tabular-nums; }
+.wish-count small { font-size:14px; font-weight:500; }
+.wish-filter { margin-top:8px; }
+.wish-page .wish-list h2 { margin:0; }
+.wish-row + .wish-row,.wish-page summary + .wish-row { border-top:1px solid var(--line); margin-top:14px; padding-top:14px; }
+.wish-text small { display:block; margin-top:4px; }
+.wish-list article > div:first-child,.wish-row > .wish-text { flex:1 1 160px; min-width:0; }
+.wish-list article > div > small { color:var(--accent); }
+.wish-page > details.panel { padding-block:12px; }
+.wish-page > details > summary { font-size:15px; color:var(--text); font-weight:600; }
+@media(max-width:1000px) { .wish-columns { grid-template-columns:minmax(0,1fr); } }
+@media(max-width:430px) { .wish-fields { grid-template-columns:minmax(0,1fr); } }
 .work-detail { display:grid; gap:24px; }
 .music-room { display:grid; grid-template-columns:minmax(0,1.15fr) minmax(340px,1fr); gap:24px; align-items:start; }
 .music-library { min-width:0; }

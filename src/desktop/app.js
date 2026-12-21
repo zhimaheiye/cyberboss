@@ -18,6 +18,7 @@ const { Notifications } = require("./notifications");
 const { inboxSummary } = require("./inbox");
 const { Breathing } = require("./breathing");
 const { AnswerBook } = require("./answer-book");
+const { Wishes } = require('./wishes');
 const { Habits } = require('./habits');
 const { Checklists } = require('./checklists');
 const { Goals } = require('./goals');
@@ -49,6 +50,7 @@ class DesktopApp {
     this.browser = new BrowserBridge(this.store, this.maintenance, changed); this.skills = new LearnedSkills(this.store);
     this.breathing = new Breathing(this.store, changed);
     this.answerBook = new AnswerBook(dir);
+    this.wishes = new Wishes(dir);
     this.habits = new Habits(dir);
     this.checklists = new Checklists(dir);
     this.goals = new Goals(dir);

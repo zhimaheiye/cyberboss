@@ -10,6 +10,7 @@ const { readRelationshipGraph } = require("./relationship-graph");
 const { inboxPage } = require("./inbox");
 const { HabitConflict } = require('./habits');
 const { DecisionMatrixConflict } = require('./decision-matrices');
+const { WishConflict } = require('./wishes');
 
 async function startDesktop(config) {
   // rrule's floating wall-clock dates are evaluated from a stable UTC host zone.
@@ -73,6 +74,10 @@ async function startDesktop(config) {
         if (req.method === 'GET' && url.pathname === '/api/work') return json(res, 200, app.work.view(url.searchParams.get('jobId')));
         if (req.method === 'GET' && url.pathname === '/api/preferences') return json(res, 200, app.preferences.view());
         if (req.method === "GET" && url.pathname === "/api/answer-book") return json(res, 200, app.answerBook.view());
+        if (req.method === 'GET' && url.pathname === '/api/wishes') {
+          if (auth) throw new Error('请从本机工作台打开愿望寄存处');
+          return json(res, 200, app.wishes.view());
+        }
         if (req.method === 'GET' && url.pathname === '/api/habits') return json(res, 200, app.habits.view());
         if (req.method === 'GET' && url.pathname === '/api/habits/history') return json(res, 200,
           app.habits.history(url.searchParams.get('id'), url.searchParams.get('before')));
@@ -193,6 +198,10 @@ async function startDesktop(config) {
             else throw new Error('未知索引操作');
             break;
           case "/api/answer-book": return json(res, 200, await app.answerBook.update(body));
+          case '/api/wishes':
+            if (auth) throw new Error('请在本机工作台操作愿望寄存处');
+            result = app.wishes.update(body);
+            break;
           case '/api/decision-guide': return json(res, 200, app.decisionGuide.save(body));
           case '/api/decision-matrices': return json(res, 200, app.decisionMatrices.save(body));
           case "/api/chat": result = app.chat(body.text, body.images, body.requestId, body.decisionMatrixId, body.panelDate, body.pageContext); break;
@@ -288,7 +297,7 @@ async function startDesktop(config) {
       if (url.pathname === "/") res.setHeader("Set-Cookie", `cyberboss_desktop=${app.store.data.apiToken}; Path=/; HttpOnly; SameSite=Strict`);
       res.setHeader("Content-Type", asset[1]); res.end(fs.readFileSync(path.join(publicDir, asset[0])));
     } catch (error) {
-      const conflict = error instanceof HabitConflict || error instanceof DecisionMatrixConflict;
+      const conflict = error instanceof HabitConflict || error instanceof DecisionMatrixConflict || error instanceof WishConflict;
       if (!res.headersSent) json(res, conflict ? 409 : 400, { error: error.message }); else res.end();
     }
   });

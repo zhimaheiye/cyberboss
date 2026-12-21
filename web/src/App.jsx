@@ -21,6 +21,7 @@ import { LinkText } from './LocalLinks';
 import Settings from './Settings';
 import Breathing, { breathingPreferences } from './Breathing';
 import AnswerBook from './AnswerBook';
+import Wishes from './Wishes';
 import DecisionGuide from './DecisionGuide';
 import Toolbox, { ToolDetails } from './Toolbox';
 import { SearchDialog, SourceViewer } from './Search';
@@ -260,7 +261,7 @@ function App() {
   const visibleTasks = tasks.filter(workbenchTaskFilter(state.jobs));
   const noteRevision = state.noteRevision;
   const value={state,connected,refresh,tasks:visibleTasks,goalBook,hiddenTaskCount:tasks.length-visibleTasks.length,taskLoading,taskError,includeCompleted,setIncludeCompleted,refreshTasks,go,ask,draft,clearDraft,toast,openMessage,readReminder,openInbox,enablePush,notificationStatus,selectedJob,setSelectedJob,openJob,editJob,acknowledgeJob,openTask,openTool,openGuide,openNote,openSource,openGraph,messageFocus,noteRevision,assistWith,setPageFocus};
-  const showAssistant = page !== 'overview' && page !== 'chat';
+  const showAssistant = page !== 'overview' && page !== 'chat' && page !== 'wishes';
   const assistantOpen = assistant?.page === page && assistant.open;
   const assistantFocus = assistant?.targetId || assistant?.section ? assistant : pageFocus;
   let clearFocus = assistant?.targetId ? () => assistWith() : null;
@@ -300,6 +301,7 @@ function App() {
       <div className={`page-content page-${page}`} hidden={page==='chat'}><Procrastination key={guideEntry?.key||'general'} entry={guideEntry} active={page==='start-guide'} startBreathing={startBreathing}/><DecisionGuide active={page==='decisions'} matrixEntry={matrixEntry}/>{page==='overview'&&<Overview/>}{page==='tasks'&&<Tasks/>}{page==='tools'&&<Toolbox/>}{page==='memory'&&<Memory/>}
         {page==='habits'&&<Habits entry={habitEntry} onCloseEntry={closeHabitEntry}/>}
         <Music active={page==='music'}/>
+        {page==='wishes' && <Wishes/>}
         <RelationshipGraph active={page==='graph'} entry={graphEntry} obscured={!!(records.length || inbox || historyMessage || editingNote || searching || breathing || mobile)}/>
         {page==='jobs'&&<Jobs/>}{page==='timeline'&&<Timeline/>}{page==='answer-book'&&<AnswerBook/>}{page==='settings'&&<Settings/>}</div>
     </main></div>{notice&&<Notice value={notice} close={()=>setNotice(null)}/>}

@@ -17,6 +17,7 @@
 
 | 能力 | 当前范围 |
 | --- | --- |
+| 愿望寄存处 | 在「随手用」设定这段时间的生活重心，寄存文字愿望，抽取并兑现给自己的奖励。见[愿望寄存处](docs/features/wishes.md) |
 | 清单革命 | 各页可打开浮窗，逐步勾选可复用清单。支持粘贴 Markdown、AI 整理步骤、收起续做和从头开始。见[清单革命](docs/features/checklists.md) |
 | 控制面板 | 「今天」顶部按天查看待办与提醒，手动或口述安排日程。「持续关注」可混排单次勾选、倒计时和定时恢复卡片，支持拖动或让 AI 调整顺序。见[控制面板](docs/features/daily-workflows.md#控制面板) |
 | 对话 | React / assistant-ui、文字和图片、排队发送、新话题、消息转存、执行进度、停止、审批、主动消息箱及[页内 AI 操作](docs/features/daily-workflows.md#页内-ai-操作) |
