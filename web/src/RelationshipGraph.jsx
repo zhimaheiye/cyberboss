@@ -148,6 +148,7 @@ export default function RelationshipGraph({ entry, active, obscured }) {
   const { openGraph, goalBook: book } = useWorkbench();
   const [browse, setBrowse] = useState(false);
   const [filters, setFilters] = useState(false);
+  const [fromNetwork, setFromNetwork] = useState(false);
   const ref = entry?.ref || (book.current.length ? 'map:all' : 'network');
   const paths = ref.startsWith('goal:');
   const goals = ref.startsWith('map:');
@@ -157,12 +158,25 @@ export default function RelationshipGraph({ entry, active, obscured }) {
   const tab = paths ? '目标路径' : browse ? '浏览' : '图谱';
   useEffect(() => { setBrowse(false); setFilters(false); }, [active]);
   useEffect(() => {
+    if (!active || !paths || id !== 'all') setFromNetwork(false);
+  }, [active, paths, id]);
+  useEffect(() => {
     if (!entry?.ref?.startsWith('map:') && entry?.ref !== 'network') setBrowse(false);
     setFilters(false);
   }, [entry]);
   function switchTab(name) {
-    if (name === '目标路径') { if (!paths) openGraph('goal:' + target); return; }
-    if (paths) openGraph('map:' + target);
+    if (name === '目标路径') {
+      if (!paths) {
+        setFromNetwork(scope === 'network');
+        openGraph('goal:' + target);
+      }
+      return;
+    }
+    if (paths) {
+      // The path directory uses "all" for both graph scopes. An explicit goal takes precedence.
+      const network = !book.current.length || (fromNetwork && id === 'all');
+      openGraph(network ? 'network' : 'map:' + target);
+    }
     setBrowse(name === '浏览');
   }
   const graphActive = active && !paths && (!!entry?.ref || !book.loading);
@@ -186,7 +200,7 @@ export default function RelationshipGraph({ entry, active, obscured }) {
     {active && paths && <GoalMap selection={ref.slice(5) || 'all'}/>}
     {active && !paths && !graphActive && <p role="status">正在读取图谱…</p>}
     <NetworkView key={goals ? target : 'network'} active={graphActive} entry={entry} obscured={obscured}
-      scope={scope} browse={browse} setBrowse={setBrowse} filters={filters}/>
+      scope={paths && fromNetwork ? 'network' : scope} browse={browse} setBrowse={setBrowse} filters={filters}/>
   </div>;
 }
 
