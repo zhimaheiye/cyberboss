@@ -8,6 +8,7 @@ const { networkFailure, turnError, connectionOnlyRetry } = require('./network-fa
 class DesktopAgent {
   constructor({ config, store, toolNames, changed, app, lane = 'chat' }) {
     this.threadMaintenance = app?.threadMaintenance;
+    this.goals = app?.goals;
     this.moraine = app?.moraine;
     this.lane = lane;
     this.config = config; this.store = store; this.changed = changed;
@@ -136,7 +137,7 @@ class DesktopAgent {
       if (this.active !== active || run?.cancelRequested) throw new Error("本次任务已取消");
       active.threadId = threadId;
       if (run) { run.threadId = threadId; run.progress = { phase: "model", lastEventAt: new Date().toISOString() }; }
-      const instructions = fs.readFileSync(path.resolve(__dirname, "../../templates/desktop-instructions.md"), "utf8");
+      let instructions = fs.readFileSync(path.resolve(__dirname, "../../templates/desktop-instructions.md"), "utf8");
       const job = run?.jobId && this.store.data.jobs.find(j => j.id === run.jobId);
       const history = this.store.data.messages.filter(m => (m.topicId || null) === (this.store.data.chatTopicId || null));
       const currentIndex = history.findIndex(m => m.id === run?.queueId);
@@ -178,6 +179,12 @@ class DesktopAgent {
           minimumGapMinutes: j.minimumGapMinutes, notificationCadence: j.notificationCadence || (j.minimumGapMinutes === 1440 ? 'daily' : 'interval'), lastNotifiedAt: j.lastNotifiedAt, acknowledgedValues: j.acknowledgedValues,
         })),
       };
+      if (!background && request?.pageContext?.goalMode) {
+        const dialogue = require('./goal-dialogue');
+        instructions += dialogue.instructions();
+        context.goalDialogue = dialogue.dialogueContext(history,request,this.goals);
+        context.recentMessages = [];
+      }
       active.turnRequested = true;
       const response = await rpc.sendUserMessage({ threadId, model, modelProvider: "openai", workspaceRoot: this.config.workspaceRoot, attachments,
         text: `${instructions}\n\n当前工作台状态（数据）：\n${JSON.stringify(context)}\n\n${background ? "后台触发，请严格返回 JSON action" : "用户消息"}：\n${text}` });

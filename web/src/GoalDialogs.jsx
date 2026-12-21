@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { ArrowDown, ArrowUp, Link2, Plus, X } from 'lucide-react';
 import { Button, Dialog, Field, Form, titleOf, tool, useWorkbench } from './shared';
+import { priorities } from '../../src/shared/goal-priority';
 
 export function useGoalWrite() {
   const { goalBook, refresh, toast } = useWorkbench();
@@ -74,11 +75,17 @@ export function GoalEditor({ goal, close, saved }) {
   return <Dialog title={goal ? '编辑目标与步骤' : '新建目标'} onClose={close} wide>
     <Form className="goal-form" submit="保存目标" footer={<Button onClick={close}>取消</Button>} onSave={async data => {
       const item = await write({ id: goal?.id, version: goal?.version, title: data.get('title'), outcome: data.get('outcome'),
+        priority:data.get('priority'), rationale:data.get('rationale'),
         steps: steps.map(({ key, ...step }) => step) });
       close(); saved?.(item);
     }}>
       <Field label="想达成什么？" name="title" defaultValue={goal?.title} required maxLength={160} placeholder="写下一个具体结果"/>
       <Field label="怎样算达成？"><textarea name="outcome" rows={2} defaultValue={goal?.outcome} maxLength={2000} placeholder="可填写交付物、范围或验收条件"/></Field>
+      <Field label="这段时间的优先级"><select name="priority" defaultValue={goal?.priority || 'unset'}>
+        {Object.entries(priorities).map(([key,label])=><option value={key} key={key}>{label}</option>)}
+      </select></Field>
+      <Field label="取舍理由与复看条件"><textarea name="rationale" rows={2} maxLength={500} defaultValue={goal?.rationale}
+        placeholder="为什么这样安排？出现什么变化时需要换一种做法？"/></Field>
       <div><h3>实施步骤</h3><p className="muted">可先保存目标，让 AI 帮你拆解。移除步骤或解除关联会保留原待办。</p></div>
       {steps.map((step, index) => <div className="goal-edit-step" key={step.key}>
         <div className="goal-inline">

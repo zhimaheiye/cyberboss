@@ -15,6 +15,7 @@ function pageContext(input) {
     if (typeof input.targetId !== 'string' || input.targetId.length > 1024) throw new Error('页面记录编号无效');
     context.targetId = input.targetId;
   }
+  require('./goal-dialogue').parseDialogue(input,context);
   return context;
 }
 

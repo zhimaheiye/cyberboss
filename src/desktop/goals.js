@@ -6,6 +6,7 @@ const { listTaskPages } = require('./opentodo');
 const { workbenchTaskFilter } = require('../shared/task-visibility');
 const { chatRequest } = require('./page-actions');
 const { currentRun } = require('./run-context');
+const { priorities } = require('../shared/goal-priority');
 
 const nameKey = text => text.normalize('NFKC').toLowerCase().replace(/\s+/g, '');
 
@@ -103,7 +104,10 @@ class Goals {
       throw new Error('请在工作台归档或恢复目标');
     }
     if (old?.archived && args.archived !== false) throw new Error('目标已归档，请先恢复');
+    const priority = args.priority ?? old?.priority ?? 'unset';
+    if (typeof priority !== 'string' || !Object.hasOwn(priorities,priority)) throw new Error('目标优先级无效');
     return this.persist({ id: old?.id || randomUUID(), version: old?.version || 0, title,
+      priority, rationale:field(args.rationale ?? old?.rationale ?? '', '取舍理由与复看条件', 500),
       outcome: field(args.outcome ?? old?.outcome ?? '', '目标完成条件', 2000),
       steps: stepsOf(args.steps ?? old?.steps ?? [], old?.steps || [], tasks),
       archived: args.archived ?? old?.archived ?? false }, actor);
@@ -153,10 +157,12 @@ class Goals {
     const agent = actor === 'agent';
     const focus = agent && chatRequest(app).pageContext;
     if (agent) this.planning.add(currentRun(app.store));
+    if (agent && action === 'dialogue')
+      return require('./goal-dialogue').earlierAnswers(app.store.data.messages,chatRequest(app),args.offset);
     if (action === 'get') return this.view(this.get(id));
     if (action === 'list') {
-      if (agent) return this.records.map(({ id, title, outcome, archived, version, steps }) =>
-        ({ id, title, outcome, archived, version, stepCount: steps.length }));
+      if (agent) return this.records.map(({ id, title, outcome, archived, version, steps, priority, rationale }) =>
+        ({ id, title, outcome, archived, version, priority, rationale, stepCount: steps.length }));
       let tasks = [], error = '';
       try { tasks = [...(await taskIndex(app)).values()]; }
       catch (err) { error = '待办读取失败，进度暂不可用。' + err.message; }
@@ -166,7 +172,7 @@ class Goals {
       const offset = args.offset ?? 0;
       if (!Number.isSafeInteger(offset) || offset < 0) throw new Error('请指定有效的分页位置');
       const all = [...(await taskIndex(app)).values()].filter(t => args.includeCompleted || !t.completed);
-      const tasks = all.slice(offset, offset + 50).map(t => ({ id: t.id, title: t.title, completed: t.completed,
+      const tasks = all.slice(offset, offset + 50).map(t => ({ id: t.id, title: t.title, completed: t.completed, due:t.due?.date,
         goals: this.records.filter(g => !g.archived && g.steps.some(s => s.taskIds.includes(t.id))).map(g => g.id) }));
       return { tasks, total: all.length, nextOffset: offset + tasks.length < all.length ? offset + tasks.length : null };
     }

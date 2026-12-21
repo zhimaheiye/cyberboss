@@ -4,6 +4,14 @@ import { Archive, ArrowUpRight, Check, ChevronRight, GitBranch, Link2, ListFilte
 import { Button, usePageFocus, useWorkbench } from './shared';
 import { AssignTask, ConfirmTask, GoalEditor, StepLinks, useGoalWrite } from './GoalDialogs';
 import { completionLabel, useTaskCompletion } from './taskCompletion';
+import { priorities } from '../../src/shared/goal-priority';
+
+function Decision({goal}) {
+  if ((!goal.priority || goal.priority === 'unset') && !goal.rationale) return null;
+  return <div className="goal-decision" data-priority={goal.priority}>
+    <strong>{priorities[goal.priority || 'unset']}</strong>{goal.rationale}
+  </div>;
+}
 
 function organizePrompt(goal) {
   return goal ? '把这个目标拆成有先后顺序、能判断完成的步骤，直接关联能用的已有待办和成果。告诉我下一步做什么，缺的待办先问我。'
@@ -90,6 +98,7 @@ function Path({ plan, stepId }) {
     <div className="goal-root">
       <div className="goal-top"><span><Target size={16}/>目标</span><Progress plan={plan}/></div>
       <h2>{goal.title}</h2>
+      <Decision goal={goal}/>
       {goal.outcome && <p className="preserve-lines">{goal.outcome}</p>}
       <div className="goal-top">
         <span className="goal-next">{!steps.length ? '还没拆成步骤' : !next ? '关联待办已全部完成' :
@@ -147,7 +156,7 @@ function Archived() {
 function Welcome({ create }) {
   return <div className="goal-empty">
     <Target size={30}/><h2>想把哪些事情一起推进？</h2>
-    <p>写下想达成的结果，或让 AI 从已有待办里找出共同目标。<br/>AI 会直接整理归属，新增待办前由你确认。</p>
+    <p>可以让 AI 直接整理已有待办，也可以选「循环追问」，从一件想做的事聊起。<br/>新增待办前由你确认。</p>
     <div className="goal-tags"><GoalAI/><Button onClick={create}><Plus size={14}/>新建目标</Button></div>
   </div>;
 }
@@ -198,8 +207,9 @@ export function GoalBoard({ query }) {
           <Progress plan={p}/>
         </div>
         {goal.outcome && <p className="line-clamp muted">{goal.outcome}</p>}
+        <Decision goal={goal}/>
         <div className="goal-advance">
-          <small>{!p.steps.length ? '待拆解' : next ? '下一步 · ' + (next.index + 1) : '关联待办已全部完成'}</small>
+          <small>{goal.priority==='later' ? '暂放 · 保留原进度' : !p.steps.length ? '待拆解' : next ? '下一步 · ' + (next.index + 1) : '关联待办已全部完成'}</small>
           {next && <strong>{next.title}</strong>}
           {action ? featured.includes(action) ? <small>{searching ? '见上方匹配待办' : '共用待办'} · {action.title}</small> :
             <ActionItem task={action} goalId={goal.id}/> : next && <small>{next.taskIds.length ? '请核对不可见的待办' : '待关联或确认新建'}</small>}

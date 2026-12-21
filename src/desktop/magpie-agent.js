@@ -14,7 +14,7 @@ function readOnlyCall(tool, args) {
   return /^opentodo_(list|get|search|today)_/.test(tool) || tool === 'cb_task_history' || tool === 'cb_verification'
     || ['cb_work', 'cb_skills'].includes(tool) && args.action === 'read'
     || tool === 'cb_toolbox' && ['list','get','related','quotas'].includes(args.action)
-    || tool === 'cb_goals' && ['list','get','tasks'].includes(args.action)
+    || tool === 'cb_goals' && ['list','get','tasks','dialogue'].includes(args.action)
     || tool === 'cb_observe' && args.action === 'list';
 }
 
@@ -38,6 +38,10 @@ async function userContent(app, run, text) {
     if (request.pageContext) context.pageContext = { ...request.pageContext, sentAt: request.createdAt };
     context.recentMessages = messages.slice(0, index).filter(m => m.kind === 'chat' && (m.topicId || null) === (request.topicId || null))
       .slice(-6).map(m => ({ role: m.role, text: preview(m.text, 3000), pageContext: m.pageContext }));
+    if (request.pageContext?.goalMode) {
+      context.goalDialogue = require('./goal-dialogue').dialogueContext(messages,request,app.goals);
+      context.recentMessages = [];
+    }
     images = request.images || [];
     context.currentImages = images.map(({ id, name }) => ({ id, name }));
   }
@@ -70,9 +74,12 @@ class MagpieAgent {
     app.changed();
     const timer = setTimeout(() => controller.abort(), 8 * 60000);
     try {
-      const catalog = app.tools.listTools().filter(t => (TOOLS.has(t.name) || t.name.startsWith('opentodo_') || chat && CHAT_TOOLS.has(t.name))
+      const dialogue = chat && app.store.data.messages.find(m=>m.id===run.queueId)?.pageContext?.goalMode;
+      const catalog = app.tools.listTools().filter(t => dialogue ? t.name === 'cb_goals'
+        : (TOOLS.has(t.name) || t.name.startsWith('opentodo_') || chat && CHAT_TOOLS.has(t.name))
         && (run.jobId || !['cb_work','cb_verification','cb_skills'].includes(t.name)));
-      const instructions = fs.readFileSync(path.resolve(__dirname, '../../templates/desktop-instructions.md'), 'utf8');
+      const instructions = fs.readFileSync(path.resolve(__dirname, '../../templates/desktop-instructions.md'), 'utf8')
+        + (dialogue ? require('./goal-dialogue').instructions() : '');
       const kimiPath = path.join(os.homedir(), '.codex', 'skills', 'kimi-webbridge', 'SKILL.md');
       const browserGuide = fs.existsSync(kimiPath) ? fs.readFileSync(kimiPath, 'utf8') : '';
       const seenCalls = new Set();

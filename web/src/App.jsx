@@ -295,7 +295,7 @@ function App() {
       {state.agent.approvals.length>0&&page!=='chat'&&<div className="global-alert" role="status"><CircleAlert size={18}/><span>有 {state.agent.approvals.length} 项请求等待你处理</span><Button onClick={()=>go('chat')}>查看并处理</Button></div>}
       <Chat active={page==='chat'}/>
       {showAssistant && <div className="assistant-slot">
-        <PageAssistant key={page} page={page} open={assistantOpen} close={toggleAssistant}
+        <PageAssistant key={assistantFocus?.section==='goals' ? page+'-goals-'+(assistantFocus.targetId || 'all') : page} page={page} open={assistantOpen} close={toggleAssistant}
           focus={assistantFocus} clearFocus={clearFocus}/>
       </div>}
       <div className={`page-content page-${page}`} hidden={page==='chat'}><Procrastination key={guideEntry?.key||'general'} entry={guideEntry} active={page==='start-guide'} startBreathing={startBreathing}/><DecisionGuide active={page==='decisions'} matrixEntry={matrixEntry}/>{page==='overview'&&<Overview/>}{page==='tasks'&&<Tasks/>}{page==='tools'&&<Toolbox/>}{page==='memory'&&<Memory/>}

@@ -65,6 +65,8 @@ async function startDesktop(config) {
           req.on("close", () => { clearInterval(heartbeat); clients.delete(res); }); return;
         }
         if (req.method === "GET" && url.pathname === "/api/state") return json(res, 200, app.view());
+        if (req.method === 'GET' && url.pathname === '/api/goal-dialogue' && !auth)
+          return json(res,200,require('./goal-dialogue').latestDialogue(app.store,url.searchParams.get('targetId') || undefined));
         if (req.method === 'GET' && url.pathname === '/api/quotas' && !auth) return json(res, 200, app.quotas.view());
         if (req.method === 'GET' && url.pathname === '/api/study-launcher' && !auth)
           return json(res, 200, await require('./study-launcher').studyLauncher(dir, 'read'));
@@ -277,7 +279,7 @@ async function startDesktop(config) {
           default: return json(res, 404, { error: "没有此接口" });
         }
         const readOnlyTool = url.pathname === "/api/tool" && (
-          body.name === 'cb_goals' && body.args?.action === 'tasks' ||
+          body.name === 'cb_goals' && ['tasks','dialogue'].includes(body.args?.action) ||
           /^opentodo_(list|get|search|today)_/.test(body.name || "") || ["list", "get", "read", "search", "related", "status", "quotas"].includes(body.args?.action));
         if (!readOnlyTool) changed();
         return json(res, 200, result ?? { ok: true });

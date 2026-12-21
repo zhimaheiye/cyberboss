@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { api } from './shared';
 import { hiddenWorkbenchTaskIds } from '../../src/shared/task-visibility';
+import { priorityRank } from '../../src/shared/goal-priority';
 
 function indexBook({ goals, tasks, error }) {
   const byId = new Map(tasks.map(task => [task.id, task]));
@@ -16,7 +17,7 @@ function indexBook({ goals, tasks, error }) {
     });
     return { goal, steps, done: steps.filter(s => s.done).length, next: steps.find(s => !s.done) };
   });
-  const current = plans.filter(p => !p.goal.archived);
+  const current = plans.filter(p => !p.goal.archived).sort((a,b)=>priorityRank(a.goal)-priorityRank(b.goal));
   const archived = plans.filter(p => p.goal.archived);
   const shared = tasks.filter(t => links.get(t.id)?.length > 1)
     .sort((a, b) => Number(a.completed) - Number(b.completed) || links.get(b.id).length - links.get(a.id).length);

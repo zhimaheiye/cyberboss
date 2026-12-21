@@ -102,7 +102,7 @@ class DesktopApp {
       toolboxRevision: this.toolbox.revision, quotaRevision: this.quotas.revision, noteRevision: this.store.noteRevision, habitsRevision: this.habits.revision,
       pageRevisions: this.pageRevisions,
       checklistRevision: this.checklists.revision, checklistOpen: this.checklists.openRequest,
-      goalRevision: this.goals.revision,
+      goalRevision: this.goals.revision, chatTopicId:d.chatTopicId || null,
       indexing: this.retrieval.progress, retention: this.retention.view(),
       threadMaintenance: this.threadMaintenance.view(), moraine: this.moraine.view() };
   }
@@ -147,6 +147,7 @@ class DesktopApp {
       if (analysis?.status === 'queued' || analysis?.status === 'running') return { queued: true, id: analysis.requestId };
     }
     if (requestId && this.store.data.messages.some(m => m.id === requestId && m.role === "user")) return { queued: true, id: requestId };
+    if (pageContext?.goalMode) require('./goal-dialogue').checkSubmission(this,pageContext);
     if (typeof text !== "string" || text.length > 50000) throw new Error("文字最多 5 万字");
     text = text.trim();
     const attachments = saveChatImages(this.store.dir, images);
