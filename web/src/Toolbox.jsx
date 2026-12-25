@@ -6,6 +6,7 @@ import { LinkText } from './LocalLinks';
 import ToolEntry from './ToolEntry';
 import {useQuotas, QuotaTabs, QuotaPicker, ToolQuotas, QuotaSummary} from './Quotas';
 import { AskAbout } from './PageAssistant';
+import { ToolResourceLinks } from './Resources';
 import { toolValidity, validityLabel, units } from '../../src/shared/tool-validity';
 const availability = { unknown: '尚未确认', available: '可用', limited: '有限制', unavailable: '不可用' };
 export function ToolEditor({ item, close, onSaved }) {
@@ -67,6 +68,7 @@ export function ToolDetails({item, close, onSaved, originTask, onReturnToTask, o
       {item.validity.mode === 'duration' && <small>（{item.validity.start} 起，{item.validity.count} {units[item.validity.unit]}）</small>}</p>}
     <div className="actions tool-use-actions"><ToolEntry item={item}/><Button onClick={discuss}>{originTask ? '和 Agent 讨论这项待办' : '用这个工具聊聊'}</Button></div>
     {!!item.quotaIds?.length && <ToolQuotas ids={item.quotaIds}/>}
+    <ToolResourceLinks toolId={item.id} onLeave={onLeave}/>
     {item.description && <p className="source-text"><LinkText text={item.description}/></p>}
     {[['适用场景',item.whenToUse],['限制与前提',item.constraints]].filter(([,value])=>value).map(([label,value])=><div key={label}><h3>{label}</h3><p className="source-text"><LinkText text={value}/></p></div>)}
     <Connections sourceRef={ref} title={item.title} onChat={onLeave}/>

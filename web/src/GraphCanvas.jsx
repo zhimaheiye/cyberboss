@@ -5,7 +5,7 @@ import { Minus, Network, Plus } from 'lucide-react';
 
 export const graphColors = {
   goal: '#998bc2', step: '#8ba6c8', task: '#cf8da6', shared: '#d7a365',
-  done: '#88b19e', tool: '#8ba6c8', note: '#d7a365',
+  done: '#88b19e', tool: '#8ba6c8', note: '#d7a365', resource:'#77b7b5',
 };
 
 const style = [

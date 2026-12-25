@@ -4,7 +4,7 @@ const crypto = require('crypto');
 const { observationKind } = require('./observations');
 const { validityLabel, units } = require('../shared/tool-validity');
 const { listTaskPages } = require('./opentodo');
-const SOURCES = ['task', 'tool', 'job', 'event', 'chat', 'note', 'decision', 'decision-matrix', 'reference', 'run', 'skill', 'task-event', 'answer', 'favorite', 'breathing', 'start-guide', 'habit', 'panel', 'checklist'];
+const SOURCES = ['task', 'tool', 'job', 'event', 'chat', 'note', 'decision', 'decision-matrix', 'reference', 'run', 'skill', 'task-event', 'answer', 'favorite', 'breathing', 'start-guide', 'habit', 'panel', 'checklist', 'resource'];
 const hash = text => crypto.createHash('sha256').update(text).digest('hex');
 const sourceRef = (source, id) => `${source}:${encodeURIComponent(String(id))}`;
 function document(source, id, title, text, date, page, archived = false) {
@@ -49,6 +49,11 @@ class SearchSources {
           [t.description, `适用场景：${t.whenToUse}`, `限制：${t.constraints}`, `入口：${t.locator}`, `状态：${t.availability}`,
             ...(t.validity ? ['有效期：' + validityLabel(t.validity), ...(t.validity.mode === 'duration' ? [`${t.validity.start} 起，${t.validity.count} ${units[t.validity.unit]}`] : [])] : []),
             ...t.tags, ...t.aliases].join('\n'), t.updatedAt, 'tools', t.archived);
+        if (source === 'resource') for (const r of a.resources.load().items) {
+          // Exclude volatile observations, current balances and identity hashes from retrieval.
+          push(source,r.id,r.title,[r.provider,r.kind,r.description,...r.tags,
+            JSON.stringify(r.time),JSON.stringify(r.pools),JSON.stringify(r.attributes)].filter(Boolean).join('\n'),r.updatedAt,'resources',r.archived);
+        }
         if (source === 'job') for (const j of d.jobs) push(source, j.id, j.title,
           [j.instructions, j.notificationText, j.contexts, `状态：${j.status}`, JSON.stringify(j.schedule), j.blocker?.evidence,
             d.workStates?.[j.id] && `持续进展：${JSON.stringify(d.workStates[j.id])}`].filter(Boolean).join('\n'), d.workStates?.[j.id]?.updatedAt || j.createdAt, 'jobs', j.status === 'done');

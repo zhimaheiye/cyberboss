@@ -190,6 +190,7 @@ function GoalInterview({page,targetId,start}) {
 }
 
 const examples = {
+  resources: '帮我登记一个领取后六小时到期的 API，或把长期资源和每月额度关联起来。',
   music: '帮我把这几首歌加入播放馆，每首找一个 B 站完整版。',
   checklists: '帮我做一张出门清单，先检查门窗，再带上钥匙和包裹。',
   overview: '下午五点吃饭，活动还有六小时结束。体力现在 60，上限 120，每五分钟回一点。',

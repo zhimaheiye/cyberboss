@@ -2,6 +2,8 @@ const object = properties => ({ type: "object", properties, additionalProperties
 const string = { type: "string" };
 const { observationKind } = require('./observations');
 const TOOLS = [
+  { name:'cb_resources', description:'Personal resource center. schema discovers composable time/quantity rules and examples; list/overview returns resource states and linked quota snapshots; get(id) reads definitions, facts and version; history(id) returns facts. save(item,id?,version?,requestId?) records generic resource, subscription or payment account definitions, patch only changed fields. observe(id,version,event) records actual acquisition, activation, first use, renewal, readings and consumption; use an evidenced timestamp and unique requestId. archive(id,version,archived?) preserves history. saveView/saveTemplate save reusable filters/definitions. Never collect credentials or claim, pay, switch accounts or infer acquisition from time. Read schema before new cases; use the current chat request and existing fields.',
+    inputSchema:{...object({action:{enum:['schema','list','overview','get','history','save','observe','archive','saveView','saveTemplate','opportunities']},id:string,version:{type:'integer'},requestId:string,includeArchived:{type:'boolean'},toolId:string,archived:{type:'boolean'},filter:{type:'object'},item:{type:'object'},event:{type:'object'}}),required:['action']} },
   { name: 'cb_goals', description: 'Chat only. Organize goals and ordered steps without altering OpenTodo. list for goal summaries, get(id) for complete steps, tasks(offset?,includeCompleted?) for visible task IDs and memberships, page with nextOffset. save(title,outcome,steps) creates a goal. save(id,version,...) edits it. If changing steps send the entire ordered array, keeping existing step ids and unrelated links. Each step has title, criterion and taskIds (existing IDs only, at most once per goal, reuse across goals). Leave taskIds empty for missing work and ask the user to confirm in the UI. Never create tasks in a planning turn.',
     inputSchema: { ...object({ action: { enum: ['list','get','tasks','dialogue','save'] }, id:string, version:{type:'integer'},
       offset:{type:'integer'}, includeCompleted:{type:'boolean'}, title:string, outcome:string,
@@ -72,6 +74,7 @@ class DesktopTools {
   listTools() { return [...TOOLS, ...this.taskTools]; }
   async invokeTool(name, args = {}, actor = 'agent') {
     if (actor === 'agent') require('./goal-dialogue').restrictDialogue(this.store,name,args.action);
+    if (name === 'cb_resources') return this.work.app.resources.invoke(args, actor, this.work.app);
     if (name === 'cb_goals') return this.work.app.goals.invoke(args, actor, this.work.app);
     if (actor === 'agent' && name.startsWith('opentodo_') && !/^opentodo_(list|get|search|today)_/.test(name)
       && this.work.app.goals.restrictsTasks(this.store)) {

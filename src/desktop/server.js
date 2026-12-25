@@ -67,6 +67,7 @@ async function startDesktop(config) {
         if (req.method === "GET" && url.pathname === "/api/state") return json(res, 200, app.view());
         if (req.method === 'GET' && url.pathname === '/api/goal-dialogue' && !auth)
           return json(res,200,require('./goal-dialogue').latestDialogue(app.store,url.searchParams.get('targetId') || undefined));
+        if (req.method === 'GET' && url.pathname === '/api/resources' && !auth) return json(res, 200, app.resources.view({includeArchived:true}));
         if (req.method === 'GET' && url.pathname === '/api/quotas' && !auth) return json(res, 200, app.quotas.view());
         if (req.method === 'GET' && url.pathname === '/api/study-launcher' && !auth)
           return json(res, 200, await require('./study-launcher').studyLauncher(dir, 'read'));
@@ -112,6 +113,10 @@ async function startDesktop(config) {
         const body = await readBody(req, url.pathname === "/api/chat" ? CHAT_BODY_LIMIT : undefined);
         let result;
         switch (url.pathname) {
+          case '/api/resources':
+            if (auth) throw new Error('请使用 cb_resources 操作个人资源');
+            result = app.resources.invoke(body, 'user', app);
+            break;
           case '/api/quotas':
             if (auth) throw new Error('请在本机工具箱管理额度');
             return json(res, 200, await app.quotas.update(body,app.toolbox));
@@ -287,7 +292,7 @@ async function startDesktop(config) {
         }
         const readOnlyTool = url.pathname === "/api/tool" && (
           body.name === 'cb_goals' && ['tasks','dialogue'].includes(body.args?.action) ||
-          /^opentodo_(list|get|search|today)_/.test(body.name || "") || ["list", "get", "read", "search", "related", "status", "quotas"].includes(body.args?.action));
+          /^opentodo_(list|get|search|today)_/.test(body.name || "") || ["list", "get", "read", "search", "related", "status", "quotas", "schema", "overview", "history"].includes(body.args?.action));
         if (!readOnlyTool) changed();
         return json(res, 200, result ?? { ok: true });
       }

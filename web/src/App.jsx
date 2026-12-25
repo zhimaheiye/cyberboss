@@ -13,6 +13,7 @@ import { workbenchTaskFilter } from '../../src/shared/task-visibility.js';
 import Chat from './Chat';
 import Tasks, { TaskEditor } from './Tasks';
 import Habits from './Habits';
+import Resources from './Resources';
 import Jobs, { JobEditor, Acknowledge } from './Jobs';
 import { Memory, Timeline, NoteEditor } from './Records';
 import ReminderActions, { directReminderTask } from './ReminderActions';
@@ -60,6 +61,7 @@ function App() {
   const [selectedJob,setSelectedJob]=useState(null);
   const [guideEntry,setGuideEntry]=useState(null);
   const [habitEntry,setHabitEntry]=useState(null);
+  const [resourceEntry,setResourceEntry]=useState(null);
   const [matrixEntry,setMatrixEntry]=useState(null);
   const [editingJob,editJob]=useState(null),[ackJob,acknowledgeJob]=useState(null);
   const [editingNote,setEditingNote]=useState(null),[sourceView,setSourceView]=useState(null),[selectedRun,setSelectedRun]=useState(null);
@@ -106,6 +108,7 @@ function App() {
     leaveRecords();
     let hash='#'+name;
     if(name==='graph' && focusRef)hash='#graph='+encodeURIComponent(focusRef);
+    if(name==='resources'){setResourceEntry(focusRef||null);if(focusRef)hash='#resource='+encodeURIComponent(focusRef);}
     if(name==='habits'){
       setHabitEntry(habitEntryFromId(focusRef));
       if(focusRef)hash='#habit='+encodeURIComponent(focusRef);
@@ -190,6 +193,7 @@ function App() {
     if(doc.source==='chat') return openMessage(doc.id);
     if(doc.source==='note') return openNote(doc.id);
     if(doc.source==='habit') return go('habits',doc.id);
+    if(doc.source==='resource')return go('resources',doc.id);
     if(doc.source==='checklist') { setChecklistRequest({id:doc.id}); return; }
     if(doc.source==='decision-matrix'){
       const {items}=await api('decision-matrices');
@@ -246,9 +250,10 @@ function App() {
       setMobile(false);
       if(note){setPage('memory');void openNote(note).catch(e=>toast(e.message,true));}
       else if(id)void openNotification(id).catch(e=>toast(e.message,true));
+      else if(params.has('resource')){setResourceEntry(params.get('resource'));setPage('resources');}
       else if(params.has('habit')){setHabitEntry(habitEntryFromId(params.get('habit')));setPage('habits');}
       else if(params.has('graph')){setGraphEntry({ref:params.get('graph')});setPage('graph');}
-      else{const name=location.hash.slice(1)||'overview';if(pageNames.has(name)){if(name==='habits')setHabitEntry(null);if(name==='graph')setGraphEntry({ref:''});setPage(name);}}};
+      else{const name=location.hash.slice(1)||'overview';if(pageNames.has(name)){if(name==='habits')setHabitEntry(null);if(name==='resources')setResourceEntry(null);if(name==='graph')setGraphEntry({ref:''});setPage(name);}}};
     const notificationClick=event=>{
       if(event.data?.type!=='open-reminder' || !event.data.id)return;
       event.ports[0]?.postMessage('received');
@@ -300,6 +305,7 @@ function App() {
       </div>}
       <div className={`page-content page-${page}`} hidden={page==='chat'}><Procrastination key={guideEntry?.key||'general'} entry={guideEntry} active={page==='start-guide'} startBreathing={startBreathing}/><DecisionGuide active={page==='decisions'} matrixEntry={matrixEntry}/>{page==='overview'&&<Overview/>}{page==='tasks'&&<Tasks/>}{page==='tools'&&<Toolbox/>}{page==='memory'&&<Memory/>}
         {page==='habits'&&<Habits entry={habitEntry} onCloseEntry={closeHabitEntry}/>}
+        {page==='resources'&&<Resources entry={resourceEntry} closeEntry={()=>go('resources')}/>}
         <Music active={page==='music'}/>
         {page==='wishes' && <Wishes/>}
         <RelationshipGraph active={page==='graph'} entry={graphEntry} obscured={!!(records.length || inbox || historyMessage || editingNote || searching || breathing || mobile)}/>

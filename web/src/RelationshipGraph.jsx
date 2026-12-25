@@ -6,7 +6,7 @@ import { Connections } from './Search';
 import { api, Button, Dialog, useWorkbench, usePageFocus } from './shared';
 import { hiddenWorkbenchTaskIds } from '../../src/shared/task-visibility';
 
-const kinds = { goal: '目标', step: '步骤', task: '待办', shared: '共用待办', done: '已完成待办', tool: '工具', note: '笔记' };
+const kinds = { goal: '目标', step: '步骤', task: '待办', shared: '共用待办', done: '已完成待办', tool: '工具', note: '笔记', resource:'资源' };
 const emptyGraph = { nodes: [], edges: [] };
 const isHistorical = node => node.completed || node.archived;
 

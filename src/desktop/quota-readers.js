@@ -49,7 +49,7 @@ async function codex(config) {
     const windows = [limits.primary, limits.secondary].filter(Boolean).map(w =>
       usage(duration(w.windowDurationMins), w.usedPercent, w.resetsAt));
     if (!windows.length) throw new Error();
-    return [{id:'codex', identity:hash(account.email || ''), plan:clean(account.planType),
+    return [{id:'codex', identity:account.email?hash(account.email):null, plan:clean(account.planType),
       subscriptionUntil:subscription(account), windows, observedAt:new Date().toISOString()}];
   } finally { await rpc.close(); }
 }
@@ -107,7 +107,7 @@ async function deck(source) {
         .replace(/^Session \(5h\)/,'5 小时').replace(/^Weekly\b/,'每周').replace(/^Model · /,'模型 · ');
       return {...usage(label,w.percent,w.resets_at), group:clean(w.group)};
     });
-    return {id, label:clean(row.label), plan:clean(row.plan), enabled:row.enabled !== false,
+    return {id, identity:source==='gemini'&&row.id&&row.id!=='gemini'?hash(row.id):null, label:clean(row.label), plan:clean(row.plan), enabled:row.enabled !== false,
       cached:!!row.cached, observedAt:timestamp(row.observed), windows};
   });
 }

@@ -3,7 +3,7 @@ import { LayoutDashboard, CheckSquare, CalendarCheck, Workflow, MessagesSquare, 
 
 const groups = [
   ['日常', [
-    ['overview', '今天', LayoutDashboard], ['tasks', '待办事项', CheckSquare], ['habits', '习惯打卡', CalendarCheck],
+    ['overview', '今天', LayoutDashboard], ['tasks', '待办事项', CheckSquare], ['resources', '个人资源中心', Compass], ['habits', '习惯打卡', CalendarCheck],
     ['chat', '对话', MessagesSquare], ['jobs', '交给 Agent', Workflow], ['timeline', '生活时间线', History],
   ]],
   ['资料', [

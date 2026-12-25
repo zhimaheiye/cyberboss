@@ -47,6 +47,17 @@ async function readRelationshipGraph(app) {
     issues.push({ source: 'task', message: '待办列表未能完整加载。' + error.message });
   }
 
+  try {
+    const resources=app.resources.load().items;
+    for(const resource of resources) addNode('resource',resource.id,resource.title,{archived:!!resource.archived});
+    const added=new Set();
+    for(const item of resources) for(const target of [
+      ...item.toolIds.map(id=>sourceRef('tool',id)),...item.relatedIds.map(id=>sourceRef('resource',id))]){
+      const fromRef=sourceRef('resource',item.id), key=[fromRef,target].sort().join('|');
+      if(added.has(key)||!nodes.has(target))continue;
+      added.add(key);edges.push({id:'resource:'+key,fromRef,toRef:target,status:'confirmed',reason:'资源记录中的关联'});
+    }
+  } catch(error){issues.push({source:'resource',message:'资源暂时无法读取。'+error.message});}
   for (const { id, fromRef, toRef, status, reason } of links) {
     if (status !== 'confirmed' && status !== 'suggested') continue;
     if (nodes.has(fromRef) && nodes.has(toRef)) {

@@ -155,7 +155,9 @@ class Quotas {
       state.version++;
     }
     // A successful list is authoritative, including removed or disabled accounts.
+    if(source==='deepseek'&&!error&&state.keyBlob&&!state.keyIdentity)state.keyIdentity=randomUUID();
     rows = error ? old : rows.map(row => {
+      if(source==='deepseek'&&state.keyBlob&&state.keyIdentity)row={...row,identity:state.keyIdentity};
       if (row.enabled === false || row.observedAt && (row.windows?.length || row.balances?.length)) return row;
       return {...(old.find(r=>r.id===row.id) || row), enabled:true, issue:failure[source]};
     });
@@ -179,6 +181,7 @@ class Quotas {
     if (input.id && !existing) throw new Error('额度条目已变化，请重新打开');
     if (input.action === 'remove') {
       if (existing?.source !== 'manual') throw new Error('只能删除工作台手动条目');
+      if (tools.resources?.load().items.some(r=>r.quotaBindings?.some(q=>q.id===id))) throw new Error('请先解除资源中心对这项额度的引用（含已归档资源）');
       if (tools.load().tools.some(t=>t.quotaIds?.includes(id))) throw new Error('请先解除工具对这项额度的引用（含已归档工具）');
       state.manual = state.manual.filter(row=>row.id!==id);
       delete state.settings[id];
@@ -193,6 +196,7 @@ class Quotas {
       if (id === 'deepseek' && (protectedKey || input.clearKey)) {
         this.pending.delete('deepseek');
         state.keyBlob = protectedKey;
+        state.keyIdentity = protectedKey ? randomUUID() : null;
         delete state.readings.deepseek;
       }
     }

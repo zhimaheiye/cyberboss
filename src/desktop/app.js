@@ -29,6 +29,7 @@ const { DecisionMatrices } = require('./decision-matrices');
 const { Procrastination } = require('./procrastination');
 const { Toolbox } = require('./toolbox');
 const { Quotas } = require('./quotas');
+const { Resources } = require('./resources');
 const { Retrieval } = require('./retrieval');
 const { Retention } = require('./retention');
 const { ThreadMaintenance } = require('./thread-maintenance');
@@ -61,6 +62,8 @@ class DesktopApp {
     this.procrastination = new Procrastination(this);
     this.quotas = new Quotas(dir, config, changed);
     this.toolbox = new Toolbox(this.store, this.quotas);
+    this.resources = new Resources(dir, this.quotas, this.toolbox, changed);
+    this.toolbox.resources = this.resources;
     this.retrieval = new Retrieval(this, changed);
     this.work = new WorkState(this);
     this.foreground = new Foreground(this);
@@ -101,7 +104,7 @@ class DesktopApp {
       memoryDir: path.join(this.store.dir, "memory"), stateDir: this.store.dir, error: this.error || "",
       pushPublicKey: d.vapid?.publicKey, nextCheckinAt: d.nextCheckinAt, quiet: this.notifications.isQuiet(),
       pending: this.queue.peekForAccount("desktop").length, taskRevision: this.taskRevision, taskHistoryRevision: d.taskEvents.length,
-      toolboxRevision: this.toolbox.revision, quotaRevision: this.quotas.revision, noteRevision: this.store.noteRevision, habitsRevision: this.habits.revision,
+      toolboxRevision: this.toolbox.revision, quotaRevision: this.quotas.revision, resourceRevision: this.resources.revision, resourceError:this.resourceError || null, noteRevision: this.store.noteRevision, habitsRevision: this.habits.revision,
       pageRevisions: this.pageRevisions,
       checklistRevision: this.checklists.revision, checklistOpen: this.checklists.openRequest,
       goalRevision: this.goals.revision, chatTopicId:d.chatTopicId || null,
@@ -262,6 +265,7 @@ class DesktopApp {
       if (regularDue) job.nextRunAt = job.schedule.type === "once" ? null : nextRun(job, new Date(now));
       job.version++; this.store.save();
     }
+    try { this.resources.tick(this); } catch (error) { this.resourceError = error.message; }
     await this.work.tick();
     if (this.stopped) return;
     const d = this.store.data;
