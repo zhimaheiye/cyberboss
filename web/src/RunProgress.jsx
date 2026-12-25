@@ -11,11 +11,11 @@ function ExecutionRoute({ run }) {
   if (!route) return null;
   return <>
     <div className="hint">
-      <strong>本轮执行 {route.selected==='magpie'?'Magpie':'Codex'}{route.model && ' · ' + route.model}
-        {fallback && (fallback.to === 'magpie' ? ' → Magpie · ' + fallback.model : ' → Codex')}</strong>
+      <strong>本轮执行 {route.selected==='magpie'?'Magpie':route.selected==='main-api'?'主 API':'Codex'}{route.model && ' · ' + route.model}
+        {fallback && (fallback.to === 'magpie' ? ' → Magpie · ' + fallback.model : fallback.to === 'main-api' ? ' → 主 API' : ' → Codex')}</strong>
       <p>{route.reason}</p>
       {fallback && <p>{fallback.to === 'magpie' ? '网络回退' : '交回主模型'} · {timestamp(fallback.at)} · {fallback.reason}</p>}
-      {route.requests>0&&<small>Magpie 请求 {route.requests} 次{route.usage?.total_tokens?` · 返回用量 ${route.usage.total_tokens} tokens`:''}</small>}
+      {route.requests>0&&<small>{route.selected==='main-api'?'主 API':'Magpie'} 请求 {route.requests} 次{route.usage?.total_tokens?` · 返回用量 ${route.usage.total_tokens} tokens`:''}</small>}
     </div>
     {review && <div className={review.status==='violation'?'alert error':'hint'}>
       <strong>{reviewLabels[review.status]}</strong>

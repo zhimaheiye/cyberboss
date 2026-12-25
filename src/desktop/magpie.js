@@ -1,15 +1,12 @@
 const fs = require('fs');
 const path = require('path');
 const { writeJson } = require('./store');
-const { preview } = require('./run-progress');
+const { normalizeEndpoint, request, complete } = require('./openai-client');
 const defaults = () => ({ version: 0, enabled: false, endpoint: 'http://127.0.0.1:3425/v1', apiKey: '', model: '', maxRounds: 6, maxTokens: 4096,
   fallback: true, networkFallback: false, networkModel: '' });
 function endpoint(value) {
-  const url = new URL(String(value || defaults().endpoint).trim());
-  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) throw new Error('请填写不含凭据、参数的 Magpie HTTP(S) 地址');
-  url.pathname = url.pathname.replace(/\/+$/, '').replace(/\/(chat\/completions|models)$/, '');
-  if (!url.pathname || url.pathname === '/') url.pathname = '/v1';
-  return url.href.replace(/\/+$/, '');
+  try { return normalizeEndpoint(value, defaults().endpoint); }
+  catch { throw new Error('请填写不含凭据、参数的 Magpie HTTP(S) 地址'); }
 }
 class Magpie {
   constructor(store, changed) { this.store = store; this.file = path.join(store.dir, 'magpie', 'settings.json'); this.changed = changed; this.catalog = []; this.catalogEndpoint = ''; store.data.magpieEnabled = this.config().enabled; }
@@ -33,20 +30,7 @@ class Magpie {
     writeJson(this.file, c); this.store.data.magpieEnabled = c.enabled; this.changed(); return this.view();
   }
   async request(route, body, c, signal) {
-    let response;
-    try {
-      response = await fetch(`${c.endpoint}/${route}`, { method: body ? 'POST' : 'GET', redirect: 'error',
-        headers: { 'Content-Type': 'application/json', ...(c.apiKey ? { Authorization: `Bearer ${c.apiKey}` } : {}) },
-        body: body ? JSON.stringify(body) : undefined,
-        signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(body ? 120000 : 15000)]) : AbortSignal.timeout(body ? 120000 : 15000) });
-    } catch { throw new Error(signal?.aborted ? 'Magpie 请求已停止' : 'Magpie 连接失败或超时，请检查服务地址与运行状态'); }
-    let result; try { result = await response.json(); } catch { throw new Error(`Magpie HTTP ${response.status}：未返回有效 JSON`); }
-    if (!response.ok || result?.error) {
-      let detail = String(result?.error?.message || (typeof result?.error === 'string' ? result.error : '') || (response.status === 401 || response.status === 403 ? '请检查密钥和接口权限' : response.status === 429 ? '额度或请求频率受限' : '接口请求未成功'));
-      if (c.apiKey) detail = detail.split(c.apiKey).join('[密钥已隐藏]');
-      throw new Error(`Magpie HTTP ${response.status}：${preview(detail, 1200)}`);
-    }
-    return result;
+    return request('Magpie', route, body, c, signal);
   }
   async models(input) {
     const c = this.draft(input), result = await this.request('models', null, c);
@@ -57,13 +41,7 @@ class Magpie {
     return { endpoint: c.endpoint, models };
   }
   async complete(messages, tools, c, signal) {
-    if (!c.enabled || !c.model) throw new Error('Magpie 尚未启用或未选择模型，请到设置页配置');
-    const result = await this.request('chat/completions', { model: c.model, messages, stream: false, max_tokens: c.maxTokens,
-      ...(tools?.length ? { tools: tools.map(t => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.inputSchema } })), tool_choice: 'auto', parallel_tool_calls: false } : {}) }, c, signal);
-    const choice = result?.choices?.[0];
-    if (!choice?.message) throw new Error('Magpie 未返回模型消息');
-    if (choice.finish_reason === 'length') throw new Error('Magpie 输出达到本次上限，内容不完整');
-    return { message: choice.message, usage: result.usage || {} };
+    return complete('Magpie', messages, tools, c, signal);
   }
   async delegate({ instruction, context = '' }, run) {
     if (!run) throw new Error('委派需要当前执行上下文');

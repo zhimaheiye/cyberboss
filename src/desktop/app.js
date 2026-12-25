@@ -9,6 +9,7 @@ const { DesktopTools } = require("./tools");
 const { AgentPool } = require("./agent-pool");
 const reviews = require('./fallback-review');
 const { Magpie } = require('./magpie');
+const { MainApi } = require('./main-api');
 const { Moraine } = require('./moraine');
 const { WorkState } = require('./work-state');
 const { Foreground } = require('./foreground');
@@ -67,6 +68,7 @@ class DesktopApp {
     this.retention = new Retention(this);
     this.threadMaintenance = new ThreadMaintenance(this);
     this.magpie = new Magpie(this.store, changed);
+    this.mainApi = new MainApi(this.store, changed, this);
     this.moraine = new Moraine(changed);
     this.toolbox.resolve = (ref, collections) => this.retrieval.sources.read(ref, collections);
     this.tools = new DesktopTools({ store: this.store, jobs: this.jobs, todo: this.todo, taskHistory: this.taskHistory, maintenance: this.maintenance,
@@ -92,7 +94,7 @@ class DesktopApp {
     const d = this.store.data;
     const pendingChats = this.queue.peekForAccount("desktop")
       .filter(entry => JSON.parse(entry.text).background === false).map(entry => entry.id);
-    return { settings: d.settings, magpie: this.magpie.view(), jobs: d.jobs, work: this.work.overview(), runs: d.runs.slice(-200).map(runSummary), messages: d.messages.slice(-300),
+    return { settings: d.settings, magpie: this.magpie.view(), mainApi: this.mainApi.view(), jobs: d.jobs, work: this.work.overview(), runs: d.runs.slice(-200).map(runSummary), messages: d.messages.slice(-300),
       pendingChats, panelItems: orderedPanelItems(d), inbox: inboxSummary(d.messages), foreground:this.foreground.view(), maintenance: this.maintenance.view(), breathing: this.breathing.view(),
       learnedSkills: this.skills.invoke({ action: "list" }),
       ...observationViews(d.observations), agent: this.agent.view(), taskService: { url: this.todo.url, error: this.todo.error },
@@ -194,7 +196,7 @@ class DesktopApp {
       this.store.add("runs", { queueId: entry.id, background: false, status: "cancelled",
         finishedAt: new Date().toISOString(), note: "用户已取消排队中的消息" });
     }
-    if (this.agent.chat.active || this.agent.magpieChat.active) await this.agent.cancelChat();
+    if (this.agent.chat.active || this.agent.magpieChat.active || this.agent.mainChat.active) await this.agent.cancelChat();
     this.changed();
     return { stopped: true };
   }
@@ -304,6 +306,7 @@ class DesktopApp {
       if (input.jobId && (!job || job.status !== "active" || !withinWindow(job) || Date.parse(job.suppressUntil) > Date.now())) { this.queue.remove(entry.id); return; }
       if (this.store.data.runs.some(r => r.queueId === entry.id)) { this.queue.remove(entry.id); return; }
       if (background && entry.id.startsWith(reviews.prefix)) {
+        if (this.mainApi.config().mode === 'api') { this.queue.remove(entry.id); return; }
         const targets = reviews.nextBatch(this);
         this.queue.remove(entry.id); advanced = true;
         if (!targets.length) return;
@@ -444,7 +447,7 @@ class DesktopApp {
     this.store.save(); this.changed(); return this.store.data.settings;
   }
   newTopic() {
-    if (this.agent.chat.active || this.lanes.has(false) || this.queue.peekForAccount('desktop').some(e => JSON.parse(e.text).background === false)) {
+    if (this.agent.active || this.lanes.has(false) || this.queue.peekForAccount('desktop').some(e => JSON.parse(e.text).background === false)) {
       throw new Error('请等当前回复和排队消息结束，或先停止回复，再开启新话题');
     }
     this.threadMaintenance.discover();

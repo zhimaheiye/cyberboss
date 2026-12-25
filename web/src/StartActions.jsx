@@ -73,7 +73,7 @@ export default function StartActions({task,subject,step,reason,resources,soon,st
   {dialog==='plan'&&<Dialog title="结合手边资源安排" onClose={close}><div className="field-pair">
     <Field label="可用时间"><select value={time} onChange={e=>setTime(e.target.value)}>{['按任务决定','5 分钟','10 分钟','约半小时','一小时以上'].map(t=><option key={t}>{t}</option>)}</select></Field>
     <Field label="目前精力"><select value={energy} onChange={e=>setEnergy(e.target.value)}>{['很低','一般','还不错'].map(t=><option key={t}>{t}</option>)}</select></Field></div>
-    <Field label="使用模型"><select value={provider} onChange={e=>setProvider(e.target.value)}><option value="codex">Codex · 在对话中查看</option>
+    <Field label="使用模型"><select value={provider} onChange={e=>setProvider(e.target.value)}><option value="codex">主 Agent · 在对话中查看</option>
       {state.magpie?.enabled&&<option value="magpie">Magpie · 在这里查看</option>}</select></Field>
     <Button className="primary" onClick={arrange}>发送这次安排请求</Button>{plan&&<p className="preserve-lines">{plan}</p>}
   </Dialog>}

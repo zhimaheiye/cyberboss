@@ -5,9 +5,10 @@ import RetrievalSettings from './RetrievalSettings';
 import RetentionSettings from './RetentionSettings';
 import PromptPreferences from './PromptPreferences';
 import MagpieSettings from './MagpieSettings';
+import MainApiSettings from './MainApiSettings';
 
 const sections = [
-  ['codex','Codex 与唤醒'], ['magpie','Magpie'], ['preferences','工作偏好'],
+  ['codex','主 API 与唤醒'], ['magpie','Magpie'], ['preferences','工作偏好'],
   ['retrieval','检索与记忆'], ['desktop','通知与浏览器'], ['data','本机数据'],
 ];
 
@@ -17,6 +18,9 @@ export default function Settings() {
   usePageFocus(true, section);
   const [model,setModel]=useState(state.settings.model||''),[custom,setCustom]=useState(false),[authUrl,setAuthUrl]=useState('');
   const [draft,setDraft]=useState(state.settings), previous=useRef(state.settings);
+  const activeMode=state.mainApi?.mode||'codex';
+  const [provider,setProvider]=useState(activeMode);
+  useEffect(()=>{setProvider(activeMode);},[activeMode]);
   useEffect(()=>{
     const changed=Object.fromEntries(Object.entries(state.settings).filter(([key,value])=>value!==previous.current[key]));
     if('model' in changed)setModel(changed.model);
@@ -48,16 +52,23 @@ export default function Settings() {
       {sections.map(([id,label])=><button key={id} type="button" aria-pressed={section===id} aria-controls={`settings-${id}`} onClick={()=>setSection(id)}>{label}</button>)}
     </div>
     <div className="settings-category" id="settings-codex" hidden={section!=='codex'}>
-    <section className="panel"><div className="section-heading"><h2>模型与工作节奏</h2><Badge>本机 Codex</Badge></div><Form submit="保存设置" onSave={async d=>{
+    <section className="panel"><div className="section-heading"><h2>主 API 与工作节奏</h2><Badge>{activeMode==='api'?'API Key 接口':'本机 Codex'}</Badge></div>
+    <div className="workspace-sections" role="group" aria-label="主 API 方式" style={{justifySelf:'start',marginBottom:14}}>
+      <button type="button" aria-pressed={provider==='codex'} onClick={()=>setProvider('codex')}>Codex 订阅</button>
+      <button type="button" aria-pressed={provider==='api'} onClick={()=>setProvider('api')}>API Key + 接口地址</button>
+    </div>
+    {provider==='api' && activeMode!=='api' && <p className="hint">保存下方配置后，聊天、自然唤醒与默认托管事项将改用所选 API 模型。</p>}
+    {provider==='codex' && activeMode==='api' && <p className="progress-warning">当前主 API 正在使用 API Key 接口。点击「切回 Codex 订阅」即可恢复本机订阅。</p>}
+    <Form submit="保存设置" onSave={async d=>{
     await api('settings',{...draft,model,checkinMinutes:Number(draft.checkinMinutes)});await refresh();toast('设置已保存');
-  }}><Field label="Codex 模型"><div className="input-action"><select value={custom||!known?'__custom__':model} onChange={e=>{setCustom(e.target.value==='__custom__');if(e.target.value!=='__custom__')setModel(e.target.value);}}><option value="">沿用 Codex 默认模型</option>{models.map(m=><option key={m.model||m.id} value={m.model||m.id}>{m.displayName||m.model||m.id}{m.isDefault?'（默认）':''}</option>)}<option value="__custom__">手动填写模型 ID…</option></select><Button onClick={async()=>{const result=await api('models',{});await refresh();toast(`已拉取 ${result.models.length} 个模型`);}}><RefreshCw size={16}/>拉取模型</Button></div></Field>
-    {(custom||!known)&&<Field label="模型 ID"><input value={model} onChange={e=>setModel(e.target.value)} placeholder="填写模型 ID"/></Field>}
+  }}>{provider==='codex'&&<><Field label="Codex 模型"><div className="input-action"><select value={custom||!known?'__custom__':model} onChange={e=>{setCustom(e.target.value==='__custom__');if(e.target.value!=='__custom__')setModel(e.target.value);}}><option value="">沿用 Codex 默认模型</option>{models.map(m=><option key={m.model||m.id} value={m.model||m.id}>{m.displayName||m.model||m.id}{m.isDefault?'（默认）':''}</option>)}<option value="__custom__">手动填写模型 ID…</option></select><Button onClick={async()=>{const result=await api('models',{});await refresh();toast(`已拉取 ${result.models.length} 个模型`);}}><RefreshCw size={16}/>拉取模型</Button></div></Field>
+    {(custom||!known)&&<Field label="模型 ID"><input value={model} onChange={e=>setModel(e.target.value)} placeholder="填写模型 ID"/></Field>}</>}
     <label className="switch-row"><span><strong>自然唤醒</strong><small>Agent 定期看看是否有值得跟进的事情</small></span><input type="checkbox" role="switch" checked={!!draft.checkinEnabled} onChange={e=>setDraft({...draft,checkinEnabled:e.target.checked})}/></label>
     <Field label="唤醒间隔（分钟）" type="number" min="10" max="1440" value={draft.checkinMinutes} onChange={e=>setDraft({...draft,checkinMinutes:e.target.value})} required/>
     {state.foreground?.supported && <><label className="switch-row"><span><strong>感知前台应用</strong><small>匹配应用提醒；自然唤醒时可根据当前进程名查找相关事项。</small></span><input type="checkbox" role="switch" checked={draft.foregroundEnabled !== false} onChange={e=>setDraft({...draft,foregroundEnabled:e.target.checked})}/></label>
       {state.foreground.error && <p className="alert error">应用感知 · {state.foreground.error}</p>}</>}
     <div className="field-pair"><Field label="免打扰开始" type="time" value={draft.quietStart} onChange={e=>setDraft({...draft,quietStart:e.target.value})}/><Field label="结束" type="time" value={draft.quietEnd} onChange={e=>setDraft({...draft,quietEnd:e.target.value})}/></div><p className="hint">明确设置的到点提醒不受免打扰影响。电脑关机期间不执行，重新启动后合并检查。</p></Form></section>
-    <section className="panel"><h2>Codex 账户</h2><p>使用本机 Codex 的官方 ChatGPT 订阅登录。</p><Button onClick={login}>打开官方登录</Button>{authUrl&&<a className="login-link" href={authUrl} target="_blank" rel="noreferrer">继续登录 <ExternalLink size={15}/></a>}</section>
+    {provider==='api' ? <MainApiSettings/> : <section className="panel"><h2>Codex 账户</h2><p>使用本机 Codex 的官方 ChatGPT 订阅登录。</p><Button onClick={login}>打开官方登录</Button>{authUrl&&<a className="login-link" href={authUrl} target="_blank" rel="noreferrer">继续登录 <ExternalLink size={15}/></a>}</section>}
     </div>
     <div className="settings-category" id="settings-desktop" hidden={section!=='desktop'}>
     <section className="panel"><h2>桌面通知</h2><p>桌面通知默认启用，首次使用时需要在浏览器中允许通知。</p><Button onClick={()=>enablePush(true)}>{notificationStatus}</Button><p className="hint">可在地址栏的网站权限中允许通知。保持页面运行也能接收提醒。</p></section>
