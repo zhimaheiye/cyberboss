@@ -13,7 +13,9 @@
 .goal-ai { background:var(--soft); color:var(--accent); padding:8px 12px; }
 .goal-dialogue-tabs { display:flex; gap:3px; justify-self:start; padding:4px; border-radius:13px; background:var(--soft); }
 .goal-dialogue-tabs button { color:var(--muted); background:transparent; border:none; border-radius:10px; }
-.goal-dialogue-tabs button[aria-pressed=true] { color:var(--accent); background:var(--surface); box-shadow:0 1px 5px #24332a14; }
+.goal-dialogue-tabs button:hover:not(:disabled) { background:#ffffff8c; color:var(--text); }
+.goal-dialogue-tabs button[aria-pressed=true],
+.goal-dialogue-tabs button[aria-pressed=true]:hover { color:var(--accent); background:var(--surface); box-shadow:0 1px 5px #24332a14; }
 .goal-interview,.goal-transcript { display:grid; gap:12px; min-width:0; }
 .goal-interview summary { color:var(--accent); cursor:pointer; }
 .goal-interview details p,.goal-interview small { color:var(--muted); }
@@ -39,10 +41,10 @@
 }
 .goal-grid article { display:flex; flex-direction:column; gap:12px; }
 .goal-grid .goal-title {
-  flex:1 1 165px; background:none; color:var(--text); text-align:left; padding:0; justify-content:flex-start;
+  flex:1 1 165px; background:transparent; color:var(--text); text-align:left; padding:0; justify-content:flex-start;
   font-size:16px; font-weight:650; overflow-wrap:anywhere;
 }
-.goal-title:hover,.goal-item-title:hover { color:var(--accent); text-decoration:underline; text-underline-offset:3px; }
+.goal-grid .goal-title:hover,.goal-item-title:hover { background:transparent; color:var(--accent); text-decoration:underline; text-underline-offset:3px; }
 .goal-progress { white-space:nowrap; font-size:12px; color:var(--muted); }
 .goal-progress progress { display:block; width:68px; height:6px; border:0; border-radius:9px; overflow:hidden; background:var(--soft); }
 .goal-progress progress::-webkit-progress-bar { background:var(--soft); }
@@ -64,7 +66,9 @@
 .goal-check { border:1.5px solid #8aa495; border-radius:6px; background:white; width:18px; height:18px; padding:0; flex:none; color:transparent; }
 .goal-check:hover,.goal-check:focus-visible { background:var(--soft); color:var(--accent); }
 .goal-item.is-done .goal-check { color:white; background:#55876b; border-color:#55876b; }
+.goal-item.is-done .goal-check:hover { background:var(--accent); border-color:var(--accent); color:white; }
 .goal-item.is-done .goal-item-title,.goal-item.unavailable { color:var(--muted); }
+.goal-item.is-done .goal-item-title:hover { background:transparent; color:var(--text); }
 .goal-item.unavailable { font-size:13px; }
 .goal-empty { display:grid; justify-items:center; align-content:center; text-align:center; gap:12px; padding:36px 18px; color:var(--accent); }
 .goal-empty p { color:var(--muted); }

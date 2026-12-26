@@ -54,7 +54,8 @@
 .habit-frequency-fields, .habit-state-select { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .habit-frequency-fields input, .habit-frequency-fields select { width: 5em; }
 .habit-state-select legend, .habit-frequency legend { padding: 0 0 8px; font-weight: 600; }
-.habit-state-select label { display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
+.habit-state-select label { display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; cursor: pointer; transition: background .15s, border-color .15s; }
+.habit-state-select label:hover { background: var(--canvas); border-color: #b7c8bc; }
 .habit-state-select label:has(:checked) { color: var(--accent); background: var(--soft); border-color: var(--accent); }
 .habit-state-select input { width: 14px; height: 14px; margin: 0; accent-color: var(--accent); box-shadow: none; }
 .habit-journal { display: grid; gap: 14px; }

@@ -46,6 +46,7 @@
 .checklist-footer { justify-content: space-between; border-top: 1px solid var(--line); padding-top: 12px; }
 .checklist-footer button { font-size: 13px; }
 .checklist-body .checklist-danger { color: #9a432e; }
+.checklist-body .checklist-danger:hover:not(:disabled) { background: #fbece9; color: #8a3420; }
 @media (max-width: 1080px) {
   .header-actions .checklist-entry { width: 34px; padding: 6px; }
   .checklist-entry span { display: none; }
@@ -124,8 +125,9 @@
   text-align: left; justify-content: flex-start; padding: 7px; min-width: 0;
   color: var(--text); background: transparent; overflow-wrap: anywhere;
 }
-.focus-title:hover, .panel-countdown:hover { background: var(--soft); }
+.focus-title:hover, .panel-countdown:hover { background: var(--soft); color: var(--text); }
 .focus-past .focus-title { color: var(--muted); }
+.focus-past .focus-title:hover { color: var(--text); }
 .focus-panel .muted { padding-block: 8px; }
 .panel-timers { border-left: 1px solid var(--line); padding-left: 24px; min-width: 0; }
 .panel-timers h3 { font-size: 14px; line-height: 36px; }
@@ -147,7 +149,7 @@
 .timer-body { min-width: 0; flex: 1; container-type: inline-size; }
 .timer-body:first-child { margin-left: 10px; }
 .timer-grip {
-  background: transparent; color: #87988e; padding: 0; width: 26px; margin-right: 4px;
+  background: transparent; color: #6a7b71; padding: 0; width: 26px; margin-right: 4px;
   cursor: grab; touch-action: none; user-select: none; border-radius: 7px;
 }
 .timer-grip:hover, .timer-grip:focus-visible, .timer-grip[aria-expanded=true] { background: var(--soft); color: var(--accent); }
@@ -164,13 +166,13 @@
 }
 @media (pointer: coarse) { .timer-grip { width: 34px; } }
 .panel-countdown {
-  width: 100%; padding: 10px 0; color: var(--text); background: transparent; text-align: left;
+  width: 100%; padding: 8px; border-radius: 8px; color: var(--text); background: transparent; text-align: left;
   justify-content: flex-start; flex-wrap: wrap; line-height: 1.6;
 }
 .panel-countdown strong { margin-left: auto; color: #955823; font-size: 17px; }
 .panel-countdown small { display: block; font-weight: 400; }
 .panel-countdown span, .meter-title strong { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.timer-body .panel-countdown { padding: 4px 0; }
+.timer-body .panel-countdown { padding: 6px 8px; }
 .timer-body .panel-countdown span { min-width: min(100%, 125px); }
 .panel-countdown > svg:last-child { color: var(--muted); }
 .panel-countdown[aria-expanded=true] > svg:last-child { transform: rotate(180deg); }
@@ -183,15 +185,17 @@
 .countdown-month { margin: 8px 0 3px; }
 .countdown-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); row-gap: 3px; text-align: center; }
 .countdown-grid > * { line-height: 29px; }
-.countdown-grid span { color: #8a948d; }
+.countdown-grid span { color: #6f7b73; }
 .countdown-grid button {
   padding: 0; border: 0; border-radius: 0; background: var(--soft); color: var(--accent);
 }
 .countdown-grid button:nth-child(7n+1), .countdown-grid button[aria-current=date] { border-radius: 8px 0 0 8px; }
 .countdown-grid button:nth-child(7n), .countdown-grid button.last-day { border-top-right-radius: 8px; border-bottom-right-radius: 8px; }
 .countdown-grid button.last-day { background: #faecd8; color: #8b4d14; font-weight: 700; }
-.countdown-grid button:hover { box-shadow: inset 0 0 0 1px var(--accent); }
-.countdown-grid button[aria-pressed=true] { background: var(--accent); color: white; border-radius: 8px; }
+.countdown-grid button:hover { background: #dceadf; box-shadow: inset 0 0 0 1px var(--accent); }
+.countdown-grid button.last-day:hover { background: #f5e0c3; }
+.countdown-grid button[aria-pressed=true],
+.countdown-grid button[aria-pressed=true]:hover { background: var(--accent); color: white; border-radius: 8px; box-shadow: none; }
 .countdown-jumps { margin: 4px 0; }
 .countdown-jumps button { padding: 5px 3px; color: var(--accent); }
 .countdown-hours { margin-top: 10px; }
@@ -236,7 +240,9 @@
 }
 .quota-tabs { padding:4px; gap:2px; border-radius:14px; background:var(--soft); }
 .quota-tabs button { padding:7px 15px; border:0; border-radius:11px; background:transparent; color:var(--muted); }
-.quota-tabs button[aria-pressed=true] { background:var(--surface); color:var(--accent); box-shadow:0 2px 6px #20383110; }
+.quota-tabs button:hover:not(:disabled) { background:#ffffff8c; border-color:transparent; color:var(--text); }
+.quota-tabs button[aria-pressed=true],
+.quota-tabs button[aria-pressed=true]:hover { background:var(--surface); border-color:transparent; color:var(--accent); box-shadow:0 2px 6px #20383110; }
 .quota-nav .quota-pick { text-align:left; white-space:normal; overflow-wrap:anywhere; }
 .quota-grid { display:grid; gap:14px; grid-template-columns:repeat(auto-fit,minmax(min(295px,100%),1fr)); align-items:start; }
 .quota-card {
@@ -295,7 +301,9 @@
 .collection-create, .collection-bar-end { margin-inline-start: auto; }
 .collection-bar .segmented { background: var(--canvas); }
 .collection-bar .segmented button { color: var(--muted); }
-.collection-bar .segmented button.selected { color: var(--accent); }
+.collection-bar .segmented button:hover:not(:disabled) { background: #ffffffa8; color: var(--text); }
+.collection-bar .segmented button.selected,
+.collection-bar .segmented button.selected:hover { background: #fff; color: var(--accent); }
 .collection-view .collection-caption {
   margin: 0 3px -4px;
   color: var(--muted);
@@ -321,7 +329,7 @@
 .collection-row + .collection-row { border-top: 1px solid var(--line); }
 .collection-row:first-child { border-radius: 10px 10px 0 0; }
 .collection-row:last-child { border-radius: 0 0 10px 10px; }
-.collection-row:hover, .collection-row:focus-within { background: #f6f9fa; }
+.collection-row:hover, .collection-row:focus-within { background: #f2f6f3; }
 .collection-symbol {
   width: 32px;
   height: 32px;
@@ -344,7 +352,18 @@
   text-decoration: none;
 }
 .tool-entry-link:hover { text-decoration: underline; }
-.collection-aside .tool-entry-link { background: transparent; }
+.collection-aside .tool-entry-link,
+.collection-aside .tool-entry-copy {
+  background: transparent;
+  padding: 4px 7px;
+  border-radius: 6px;
+}
+.collection-aside .tool-entry-link:hover,
+.collection-aside .tool-entry-copy:hover {
+  background: var(--soft);
+  color: var(--accent);
+  text-decoration: none;
+}
 .tool-return { max-width: 100%; margin-bottom: 12px; text-align: start; overflow-wrap: anywhere; }
 .tool-use-actions, .tool-reference { margin-block: 14px; }
 .note-symbol { color: #8c6334; background: #f5efe4; }
@@ -396,16 +415,15 @@
   font-size: 12px;
   padding-top: 1px;
 }
-.collection-aside :is(a,button) {
+.collection-aside :is(a,button):not(.icon-button) {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
-  padding: 0;
+  gap: 3px;
   color: var(--accent);
   font-size: inherit;
   text-decoration: none;
 }
-.collection-aside :is(a,button):hover { text-decoration: underline; }
+.collection-aside a:not(.tool-entry-link):hover { text-decoration: underline; }
 .availability-label { color: var(--muted); white-space: nowrap; }
 .availability-label[data-state="available"] { color: #28715d; }
 .availability-label[data-state="limited"] { color: #865f25; }
@@ -451,7 +469,9 @@
 .task-reminders h3 { margin: 0; }
 .task-reminders ul { list-style: none; padding: 0; margin: 4px 0 0; }
 .task-reminders li + li { border-top: 1px solid var(--line); }
-.task-reminder-row { width: 100%; display: flex; align-items: center; gap: 8px; padding: 9px 4px; color: var(--text); border: 0; background: transparent; text-align: left; }
+.task-reminder-row { width: 100%; display: flex; align-items: center; gap: 8px; padding: 9px 8px; border-radius: 8px; color: var(--text); border: 0; background: transparent; text-align: left; }
+.task-reminder-row:hover { background: var(--soft); color: var(--text); }
+.task-reminder-row:hover svg { color: var(--accent); }
 .task-reminder-row strong { flex: 1; overflow-wrap: anywhere; }
 .task-reminder-row small, .task-reminder-row svg { color: var(--muted); }
 .task-reminders > details { margin-top: 8px; }
@@ -494,8 +514,9 @@
   color: var(--muted);
   background: transparent;
 }
-.workspace-sections button:hover { color: var(--text); background: var(--canvas); }
-.workspace-sections button[aria-pressed="true"] { color: var(--accent); background: var(--soft); font-weight: 650; }
+.workspace-sections button:hover:not(:disabled) { color: var(--text); background: var(--canvas); }
+.workspace-sections button[aria-pressed="true"],
+.workspace-sections button[aria-pressed="true"]:hover { color: var(--accent); background: var(--soft); font-weight: 650; }
 .settings-workspace, .settings-category, .job-runs {
   display: grid;
   min-width: 0;
@@ -539,6 +560,7 @@
 .job-record .card-actions { border-top: 0; padding: 0; margin: 1px 0 0; gap: 5px; }
 .job-record .card-actions > button { font-size: 12px; padding: 4px 8px; }
 .job-record .card-actions > button:first-of-type { border-color: var(--line); background: var(--soft); color: var(--accent); }
+.job-record .card-actions > button:first-of-type:hover:not(:disabled) { border-color: #bdd3c3; background: #daeadd; color: var(--hover); }
 .job-record .card-actions > button + button { background: transparent; border-color: transparent; color: var(--muted); }
 .job-record .card-actions > button + button:hover { color: var(--accent); background: var(--canvas); }
 .jobs-view .learned-skills-panel { margin: 0; }
@@ -551,8 +573,10 @@
   grid-template-columns: auto minmax(0,1fr) auto auto;
   gap: 10px;
   align-items: center;
-  padding: 11px 0;
+  padding: 11px 6px;
+  border-radius: 8px;
 }
+.job-run-entry > summary:hover { background: var(--canvas); }
 .job-run-entry > summary::-webkit-details-marker { display: none; }
 .job-run-entry > summary strong { font-size: 14px; color: var(--text); overflow-wrap: anywhere; }
 .job-run-entry > summary > svg { color: var(--muted); }

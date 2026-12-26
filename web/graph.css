@@ -2,7 +2,7 @@
 .relationship-graph {
   --text: #35394d;
   --accent: #535e89;
-  --muted: #747b95;
+  --muted: #5c637e;
   --line: #dfe1ed;
   --soft: #edeef7;
   --canvas: #f6f6fb;
@@ -20,8 +20,9 @@
 }
 .relationship-graph .segmented { background: #e7e8f2; border-radius: 14px; padding: 4px; gap: 2px; }
 .relationship-graph .segmented button { border-radius: 11px; color: #545c76; padding: 7px 16px; font-size: 14px; font-weight: 500; }
-.relationship-graph .segmented button:hover { background: #ffffff70; }
-.relationship-graph .segmented button.selected { background: #fff; color: #313955; box-shadow: 0 2px 6px #3e476b10; }
+.relationship-graph .segmented button:hover:not(:disabled) { background: #ffffffa6; color: #313955; }
+.relationship-graph .segmented button.selected,
+.relationship-graph .segmented button.selected:hover { background: #fff; color: #313955; box-shadow: 0 2px 6px #3e476b10; }
 .rg-actions { display: flex; align-items: center; gap: 10px; margin-left: auto; }
 .rg-actions .text-button[aria-expanded=true] { background: #e7e8f2; color: var(--accent); }
 .relationship-graph .goal-ai { background: #ebeaf6; color: #64598b; border-radius: 12px; }
@@ -155,7 +156,7 @@
   gap: 10px;
   width: 100%;
   justify-content: flex-start;
-  padding: 10px 4px;
+  padding: 10px 8px;
   border: 0;
   border-bottom: 1px solid var(--line);
   border-radius: 0;
@@ -166,7 +167,7 @@
   font-weight: 500;
   overflow-wrap: anywhere;
 }
-.rg-list > button:hover { background: var(--soft); }
+.rg-list > button:hover { background: var(--soft); border-radius: 8px; border-bottom-color: transparent; }
 .rg-list > button:last-child { border-bottom: 0; }
 .rg-list > button > small { margin-left: auto; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 .rg-list .rg-more { justify-content: center; color: var(--accent); }
