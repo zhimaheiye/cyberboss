@@ -14,7 +14,7 @@ function countdown(at) {
   return fmt(at);
 }
 
-export function useQuotas(active=false) {
+export function useQuotas(active=false, {silent=false}={}) {
   const {state,toast} = useWorkbench();
   const [data,setData] = useState(null), [error,setError] = useState('');
   function receive(next) {
@@ -36,13 +36,16 @@ export function useQuotas(active=false) {
   useEffect(()=>{
     if (!active) return;
     const refresh = ()=>{
-      if (!document.hidden) update({action:'refresh',onlyDue:true}).catch(e=>toast(e.message,true));
+      if (!document.hidden) update({action:'refresh',onlyDue:true}).catch(e=>{
+        if (silent) setError(e.message);
+        else toast(e.message,true);
+      });
     };
     refresh();
     const timer = setInterval(refresh,300000);
     document.addEventListener('visibilitychange',refresh);
     return ()=>{clearInterval(timer);document.removeEventListener('visibilitychange',refresh);};
-  },[active]);
+  },[active,silent]);
   return {data,error,update};
 }
 
@@ -87,7 +90,9 @@ function Editor({card,version,keySource,update,close}) {
       </>}
       <Field label={deepseek?'赠金到期日':'订阅到期日'} type="date" name="expiresOn" defaultValue={card.expiresOn || ''}
         hint={deepseek?'只用于赠金提醒，不影响充值余额。按北京时间当日零点计算。':
-          '手填日期按北京时间当日零点计算。'+(card.subscriptionUntil?'留空采用本机订阅记录 '+timeLabel(card.subscriptionUntil)+'。':'留空表示未知。')}/>
+          '手填日期按北京时间当日零点计算。'+(card.subscriptionUntilStale
+            ? '本机订阅记录 '+timeLabel(card.subscriptionUntil)+' 已滞后于当前有效订阅，当前未采用；留空显示未知，也可手填当期到期日。'
+            : card.subscriptionUntil ? '留空采用本机订阅记录 '+timeLabel(card.subscriptionUntil)+'。' : '留空表示未知。')}/>
       {manual && <>
         {windows.map((w,i)=><div className="quota-window-edit" key={i}>
           <Field label="窗口名称" required maxLength={60} value={w.label} onChange={e=>change(i,'label',e.target.value)}/>
@@ -116,7 +121,7 @@ function Reading({card}) {
       <small>{w.resetAt ? timeLabel(w.resetAt)+' 重置':'重置时间未知'}{!card.status && !w.usable?' · 本组暂不可用':''}</small>
     </div>)}
     <div className="quota-expiry">{grant?'赠金':'订阅'}{card.expired?'已到期':'到期'} · {card.expiresOn || timeLabel(card.expiresAt) || '未知'}
-      {card.expiresOn?'（手填）':card.subscriptionUntil?'（本机记录）':''}</div>
+      {card.expiresOn?'（手填）':card.subscriptionUntilStale?'（本机记录已滞后，可点设置手填）':card.subscriptionUntil?'（本机记录）':''}</div>
     {card.observedAt && <small>{['manual','custom'].includes(card.source)?'手动记录':'读取于'} {timeLabel(card.observedAt)}</small>}
   </>;
 }
@@ -131,7 +136,7 @@ export function QuotaSummary({ids,data}) {
 }
 
 export function ToolQuotas({ids}) {
-  const {data,error,update} = useQuotas();
+  const {data,error,update} = useQuotas(true);
   if (!data) return <small>{error || '正在读取额度…'}</small>;
   const cards = data.cards.filter(c=>ids.includes(c.id));
   return <details className="quota-details" open>

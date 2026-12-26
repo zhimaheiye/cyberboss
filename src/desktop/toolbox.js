@@ -46,7 +46,10 @@ class Toolbox {
     return result;
   }
   async invoke(args, actor = 'agent') {
-    if (args.action === 'quotas') return {cards:this.quotas.summary()};
+    if (args.action === 'quotas') {
+      await this.quotas.refreshDue(undefined, { waitMs: 15000, force: args.refresh === true });
+      return { cards: this.quotas.summary() };
+    }
     const data = this.load();
     if (args.action === 'list') {
       const q = str(args.query || '', 2000).toLocaleLowerCase();

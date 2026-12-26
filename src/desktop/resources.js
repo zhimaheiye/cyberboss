@@ -192,12 +192,23 @@ class Resources{
     }
     if(JSON.stringify(prev)!==JSON.stringify(next))writeJson(file,next);
   }
-  invoke(args,actor='agent',app){
+  async invoke(args,actor='agent',app){
     if(args.action==='schema')return capabilities;
-    if(args.action==='list'||args.action==='overview')return this.view(args);
+    if(args.action==='list'||args.action==='overview'){
+      if(actor==='agent')await this.quotas.refreshDue(undefined,{waitMs:15000});
+      return this.view(args);
+    }
     const data=this.load();
-    if(args.action==='get')return this.decorate(this.get(data,args.id));
+    if(args.action==='get'){
+      const item=this.get(data,args.id);
+      if(actor==='agent'){
+        const sourcesToRefresh=(item.quotaBindings||[]).map(b=>b.source).filter(s=>s&&s!=='manual');
+        if(sourcesToRefresh.length)await this.quotas.refreshDue(sourcesToRefresh,{waitMs:15000});
+      }
+      return this.decorate(item);
+    }
     if(args.action==='opportunities'){
+      if(actor==='agent')await this.quotas.refreshDue(undefined,{waitMs:15000});
       const items=this.view(args).items.filter(i=>i.state.availability==='available');
       return {items:items.map(i=>({id:i.id,title:i.title,toolIds:i.toolIds,relatedIds:i.relatedIds,next:i.state.next})),note:'按当前定义与已知事实筛选；用 cb_recall 获取任务与证据，未核实上游或自动消耗额度。'};
     }

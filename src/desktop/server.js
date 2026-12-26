@@ -115,7 +115,7 @@ async function startDesktop(config) {
         switch (url.pathname) {
           case '/api/resources':
             if (auth) throw new Error('请使用 cb_resources 操作个人资源');
-            result = app.resources.invoke(body, 'user', app);
+            result = await app.resources.invoke(body, 'user', app);
             break;
           case '/api/quotas':
             if (auth) throw new Error('请在本机工具箱管理额度');

@@ -1,5 +1,5 @@
 import React,{useEffect,useState} from 'react';
-import {Plus,RefreshCw,Archive,Clock,Wallet,Link2} from 'lucide-react';
+import {LoaderCircle,Plus,RefreshCw,Archive,Clock,Wallet,Link2} from 'lucide-react';
 import {api,tool,Button,Dialog,Form,Field,Empty,Badge,fmt,useWorkbench} from './shared';
 import {AskAbout} from './PageAssistant';
 import {Connections} from './Search';
@@ -159,7 +159,7 @@ export default function Resources({entry,closeEntry}){
   const {state,refresh,toast,go}=useWorkbench();
   const [data,setData]=useState(null),[error,setError]=useState(''),[tab,setTab]=useState('overview'),[query,setQuery]=useState(''),[includeArchived,setArchived]=useState(false);
   const [dialog,setDialog]=useState(null),[selected,setSelected]=useState(null),[filter,setFilter]=useState({}),[viewName,setViewName]=useState('');
-  const quotas=useQuotas(tab==='quotas');
+  const quotas=useQuotas(true);
   useEffect(()=>{let live=true;const load=()=>api('resources').then(r=>{if(live){setData(r);setError('');}}).catch(e=>{if(live)setError(e.message);});load();const timer=setInterval(load,60000);return()=>{live=false;clearInterval(timer);};},[state.resourceRevision,state.quotaRevision,state.toolboxRevision]);
   useEffect(()=>{if(entry)setSelected(entry);},[entry]);
   if(!data)return <div className="panel">{error?<p className="alert error">{error}</p>:<p>正在读取个人资源…</p>}</div>;
@@ -178,8 +178,9 @@ export default function Resources({entry,closeEntry}){
   const saved=async result=>{setData(await api('resources'));await refresh();toast('已保存资源记录');if(result?.id)setSelected(result.id);};
   const close=()=>{setSelected(null);if(entry)closeEntry();};
   const tabs={overview:'总览',resource:'资源库',subscription:'订阅',account:'支付账户',filtered:'自定义视图',history:'动态',quotas:'已有 AI 额度'};
+  const refreshing=quotas.data?.refreshing||[];
   return <section className="resource-center">
-    <div className="section-heading"><div><h2>个人资源中心</h2><p>记录可用权益、余额、有效期及它们与任务和工具的关系。</p></div><Button className="primary" onClick={()=>setDialog({edit:{...newItem(),kind:kinds[tab]?tab:'resource'}})}><Plus size={16}/>新增</Button></div>
+    <div className="section-heading"><div><h2>个人资源中心</h2><p>记录可用权益、余额、有效期及它们与任务和工具的关系。</p></div><div className="actions">{tab!=='quotas'&&<Button disabled={!!refreshing.length||!quotas.data} onClick={()=>quotas.update({action:'refresh'}).catch(e=>toast(e.message,true))}>{refreshing.length?<><LoaderCircle size={15} className="spin"/>正在刷新额度</>:<><RefreshCw size={15}/>刷新额度</>}</Button>}<Button className="primary" onClick={()=>setDialog({edit:{...newItem(),kind:kinds[tab]?tab:'resource'}})}><Plus size={16}/>新增</Button></div></div>
     <div className="actions">{Object.entries(tabs).map(([k,label])=><Button key={k} className={tab===k?'primary':'secondary'} onClick={()=>setTab(k)}>{label}</Button>)}</div>
     {error&&<p className="alert error">{error}</p>}
     {tab==='quotas'?<><QuotaTabs open change={v=>setTab(v?'quotas':'overview')} quotas={quotas}/>{/* existing component owns refresh and manual account management */}
@@ -217,6 +218,7 @@ export function ToolResourceLinks({toolId,onLeave}){
 }
 export function ResourceOverview(){
   const {go}=useWorkbench(),{items,error}=useResourceProjection();
+  useQuotas(true,{silent:true});
   const priority=items.filter(i=>i.state.notice.length||i.state.availability!=='available'||i.state.next||i.quotas.some(q=>!q.valid||q.card?.status)).slice(0,4);
   if(!priority.length&&!error)return null;
   return <section className="panel"><div className="section-heading"><h2>个人资源</h2><Button className="text-button" onClick={()=>go('resources')}>查看全部</Button></div>

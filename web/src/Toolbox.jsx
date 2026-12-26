@@ -90,7 +90,7 @@ export function ToolDetails({item, close, onSaved, originTask, onReturnToTask, o
 export default function Toolbox() {
   const { state, openTool } = useWorkbench();
   const [showQuotas,setShowQuotas]=useState(false);
-  const quotas=useQuotas(showQuotas);
+  const quotas=useQuotas(true);
   const [tag,setTag]=useState('');
   const [query, setQuery] = useState(''), [archived, setArchived] = useState(false), [result, setResult] = useState(null), [error, setError] = useState('');
   const [activeQuery,setActiveQuery]=useState(''), [loading,setLoading]=useState(true);

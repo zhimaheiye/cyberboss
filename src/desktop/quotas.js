@@ -54,13 +54,17 @@ function describe(source, row, settings, error, now) {
   const {identity, label, ...reading} = row;
   const name = settings.name || [sources[source],label].filter(Boolean).join(' · ');
   const expiresOn = settings.expiresOn || '';
-  const expiresAt = expiresOn ? expiresOn + 'T00:00:00+08:00' : row.subscriptionUntil || null;
   const grant = source === 'deepseek';
-  const expired = !!expiresAt && Date.parse(expiresAt) <= now;
   const windows = row.windows || [];
+  const observedMs = Date.parse(row.observedAt);
+  const subMs = Date.parse(row.subscriptionUntil);
+  const subscriptionUntilStale = !expiresOn && Number.isFinite(subMs) && subMs <= now
+    && Number.isFinite(observedMs) && observedMs > subMs && windows.length > 0;
+  const expiresAt = expiresOn ? expiresOn + 'T00:00:00+08:00' : (subscriptionUntilStale ? null : row.subscriptionUntil || null);
+  const expired = !!expiresAt && Date.parse(expiresAt) <= now;
   const usable = usableWindows(source,windows,now);
   const overdue = windows.some(w => Date.parse(w.resetAt) <= now);
-  const outdated = !['manual','custom'].includes(source) && now - Date.parse(row.observedAt) > (source === 'gemini' ? 5 : 15)*minute;
+  const outdated = !['manual','custom'].includes(source) && now - observedMs > (source === 'gemini' ? 5 : 15)*minute;
   const status = row.enabled === false ? '已停用' : error || (!row.observedAt ? '尚未刷新' :
     row.cached || outdated ? '快照已过时' : overdue && !usable.length ? '已过重置时间，请更新' :
     !grant && expired ? '已到期' : row.available === false ? '账户不可用' :
@@ -74,7 +78,7 @@ function describe(source, row, settings, error, now) {
       deadlines.push({at:w.resetAt, window:w.label, reason:'重置'});
   }
   deadlines.sort((a,b)=>Date.parse(a.at)-Date.parse(b.at));
-  return {...reading, source, name, alias:settings.name || '', expiresOn, expiresAt, expired,
+  return {...reading, source, name, alias:settings.name || '', expiresOn, expiresAt, expired, subscriptionUntilStale,
     status, windows:windows.map(w=>({...w,usable:!status && usable.includes(w)})), deadline:deadlines[0] || null};
 }
 
@@ -140,6 +144,18 @@ class Quotas {
     this.revision++;
     this.changed();
     return run;
+  }
+  async refreshDue(selected = Object.keys(sources), { waitMs = 0, force = false } = {}) {
+    const targets = [...new Set(selected)].filter(source => Object.hasOwn(sources, source));
+    if (!targets.length) return;
+    const work = Promise.allSettled(targets.map(source => this.refresh(source, !force)));
+    if (waitMs > 0) {
+      let timer;
+      await Promise.race([work, new Promise(resolve => { timer = setTimeout(resolve, waitMs); })]);
+      clearTimeout(timer);
+      return;
+    }
+    await work;
   }
   async read(source,keyBlob) {
     const checkedAt = new Date().toISOString();
