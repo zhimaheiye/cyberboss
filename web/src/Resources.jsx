@@ -1,5 +1,5 @@
 import React,{useEffect,useState} from 'react';
-import {LoaderCircle,Plus,RefreshCw,Archive,Clock,Wallet,Link2} from 'lucide-react';
+import {LoaderCircle,Plus,RefreshCw,Clock,Wallet,Search,LogIn} from 'lucide-react';
 import {api,tool,Button,Dialog,Form,Field,Empty,Badge,fmt,useWorkbench} from './shared';
 import {AskAbout} from './PageAssistant';
 import {Connections} from './Search';
@@ -112,6 +112,9 @@ function Editor({item,data,close,saved}){
     {attributes.map(([k,v],i)=><div className="field-pair" key={i}><Field label="字段名"><input value={k} onChange={e=>setAttributes(attributes.map((a,j)=>j===i?[e.target.value,v]:a))}/></Field><Field label="内容"><input value={v} onChange={e=>setAttributes(attributes.map((a,j)=>j===i?[k,e.target.value]:a))}/></Field><Button className="text-button" onClick={()=>setAttributes(attributes.filter((a,j)=>j!==i))}>移除</Button></div>)}
   </Form></Dialog>;
 }
+const formatPct=n=>typeof n==='number'&&Number.isFinite(n)?(n>0&&n<0.1?'<0.1%':Number(n.toFixed(1))+'%'):'—';
+const shortTime=v=>v?new Intl.DateTimeFormat('zh-CN',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',timeZone:'Asia/Shanghai',hourCycle:'h23'}).format(new Date(v)):'';
+const statusTone=a=>a==='available'?'active':['expired','revoked','exhausted'].includes(a)?'blocked':['scheduled','waitingActivation','canClaim','notClaimed','grace','unknown'].includes(a)?'running':'';
 function formatStatusPool(p){
   if(!p.known)return '待确认';
   if(p.status==='available')return p.recovered?'现在可用（预计已恢复）':'现在可用';
@@ -165,30 +168,91 @@ function RecordFact({item,initial,close,saved}){
     <DateTime label="发生时间" value={at} onChange={setAt}/><Field label="记录依据或备注"><textarea name="note" rows={3}/></Field>
   </Form></Dialog>;
 }
-function ResourcesCard({item,click,onQuickStatus,hideAsk=false}){
+function ResourcesCard({item,click,onQuickStatus,onReauth,onRefreshQuota,refreshing=[],expanded=false,hideAsk=false}){
   const state=item.state;
   return <article className="panel resource-card">
-    <div className="section-heading"><strong>{item.title}</strong><Badge>{statuses[state.availability]||state.availability}</Badge></div>
-    <small>{kinds[item.kind]}{item.provider?' · '+item.provider:''}</small>
-    <p>{item.description}</p>{item.billing&&<p>登记费用：{item.billing.amount} {item.billing.currency}</p>}
-    {state.next&&<p><Clock size={14}/> {state.next.label} · {dateText(state.next.at)}</p>}
-    {state.expiresAt&&<small>到期：{dateText(state.expiresAt)}</small>}
-    {state.pools.map(p=>p.mode==='status'?<div key={p.id} className="resource-pool">
-      <div className="section-heading"><span>{p.label}</span>{onQuickStatus&&<Button className="text-button" onClick={()=>onQuickStatus(item,p)}>更新状态</Button>}</div>
-      <strong>{formatStatusPool(p)}</strong>
-      {p.status==='unavailable'&&<small>{p.nextAt?'预计恢复：'+dateText(p.nextAt):'恢复时间未知'}</small>}
-      {p.observedAt&&<small>最近登记：{fmt(p.observedAt)}</small>}
-    </div>:<div key={p.id} className="resource-pool"><span>{p.label}</span><strong>{p.unlimited?'不限量':p.known?p.remaining+(p.total!=null?' / '+p.total:'')+' '+p.unit:'尚无读数'}</strong>{p.nextAt&&<small>下次变化：{dateText(p.nextAt)}</small>}{p.observedAt&&<small>最近登记：{fmt(p.observedAt)}</small>}{p.derived&&<small>按已登记规则及事实计算</small>}</div>)}
-    {item.quotas.map(q=><div key={q.id} className="resource-pool"><span>{q.name}</span><small>{q.reason||q.card?.status||'已有额度快照'}</small>{q.card?.windows?.map((w,i)=><div key={i}>{w.label} · {w.count??w.remaining}{w.unit?' '+w.unit:'%'}</div>)}{q.card?.balances?.map((b,i)=><div key={i}>{b.currency} {b.total}</div>)}{q.card?.observedAt&&<small>读取：{fmt(q.card.observedAt)}</small>}</div>)}
-    {state.notice.map(n=><small role="status" key={n}>{n}</small>)}
-    <div className="actions"><Button onClick={click}>详情</Button>{!hideAsk&&<AskAbout id={item.id} title={item.title}/>}</div>
+    <div className="resource-card-head">
+      <div className="resource-card-title">
+        <strong>{item.title}</strong>
+        <small>{kinds[item.kind]}{item.provider?' · '+item.provider:''}</small>
+      </div>
+      <Badge value={statusTone(state.availability)}>{statuses[state.availability]||state.availability}</Badge>
+    </div>
+    {item.description&&<p className={expanded?'resource-desc':'resource-desc line-clamp'}>{item.description}</p>}
+    {(item.billing||state.next||state.expiresAt)&&<div className="resource-meta">
+      {item.billing&&<span>费用 {item.billing.amount} {item.billing.currency}</span>}
+      {state.next&&<span className="resource-meta-item"><Clock size={13}/>{state.next.label} · {dateText(state.next.at)}</span>}
+      {state.expiresAt&&<span>到期 {dateText(state.expiresAt)}</span>}
+    </div>}
+    {state.pools.length>0&&<div className="resource-entitlements">
+      {state.pools.map(p=>{
+        if(p.mode==='status'){
+          const tone=!p.known?'is-unknown':p.status==='available'?'is-ok':'is-warn';
+          return <div key={p.id} className="resource-entitlement">
+            <div className="entitlement-row">
+              <span className="entitlement-label">{p.label}</span>
+              <div className="entitlement-right">
+                <strong className={'entitlement-value '+tone}>{formatStatusPool(p)}</strong>
+                {onQuickStatus&&<Button className="text-button entitlement-action" onClick={()=>onQuickStatus(item,p)}>更新状态</Button>}
+              </div>
+            </div>
+            {(p.status==='unavailable'||p.observedAt)&&<small className="entitlement-meta">
+              {p.status==='unavailable'?(p.nextAt?'预计恢复：'+dateText(p.nextAt):'恢复时间未知'):''}
+              {p.status==='unavailable'&&p.observedAt?' · ':''}
+              {p.observedAt?'最近登记：'+fmt(p.observedAt):''}
+            </small>}
+          </div>;
+        }
+        return <div key={p.id} className="resource-entitlement">
+          <div className="entitlement-row">
+            <span className="entitlement-label">{p.label}</span>
+            <strong className={'entitlement-value '+(p.unlimited?'is-ok':p.known?'':'is-unknown')}>
+              {p.unlimited?'不限量':p.known?p.remaining+(p.total!=null?' / '+p.total:'')+(p.unit?' '+p.unit:''):'尚无读数'}
+            </strong>
+          </div>
+          {(p.nextAt||p.observedAt||p.derived)&&<small className="entitlement-meta">
+            {[p.nextAt&&('下次变化：'+dateText(p.nextAt)),p.observedAt&&('最近登记：'+fmt(p.observedAt)),p.derived&&'按规则与事实计算'].filter(Boolean).join(' · ')}
+          </small>}
+        </div>;
+      })}
+    </div>}
+    {item.quotas.map(q=>{
+      const source=q.source||q.card?.source;
+      const issue=q.reason||q.card?.status;
+      const isAg=source==='antigravity';
+      const isRefreshing=source&&refreshing.includes(source);
+      return <div key={q.id} className="resource-quota">
+        <div className="resource-quota-head">
+          <span className="resource-quota-name">{q.name}</span>
+          {source&&source!=='manual'&&onRefreshQuota&&<Button className="icon-button" disabled={isRefreshing} aria-label={'刷新 '+q.name} title="刷新此额度来源" onClick={()=>onRefreshQuota(source)}><RefreshCw size={14} className={isRefreshing?'spin':''}/></Button>}
+        </div>
+        {issue&&<div className="resource-quota-alert">
+          <span>{issue}</span>
+          {isAg&&onReauth&&<Button className="secondary" onClick={onReauth}><LogIn size={14}/>重新授权</Button>}
+        </div>}
+        {q.card?.windows?.length>0&&<div className="resource-quota-windows">
+          {q.card.windows.map((w,i)=><div key={i} className="resource-quota-win">
+            <div className="resource-quota-win-row">
+              <span>{w.label}</span>
+              <b>{w.count!=null&&w.unit?`${w.count} ${w.unit}`:`剩余 ${formatPct(w.remaining)}`}</b>
+            </div>
+            {typeof w.remaining==='number'&&<progress value={w.remaining} max="100" aria-label={w.label+'剩余比例'}/>}
+            {w.resetAt&&<small>{shortTime(w.resetAt)} 重置</small>}
+          </div>)}
+        </div>}
+        {q.card?.balances?.map((b,i)=><div key={i} className="resource-quota-win-row"><span>账户余额</span><b>{b.currency} {b.total}</b></div>)}
+        {q.card?.observedAt&&<small className="resource-quota-time">读取于 {fmt(q.card.observedAt)}</small>}
+      </div>;
+    })}
+    {state.notice.map(n=><div className="resource-quota-alert" role="status" key={n}><span>{n}</span></div>)}
+    {!hideAsk&&<div className="resource-card-foot"><Button onClick={click}>详情</Button><AskAbout id={item.id} title={item.title}/></div>}
   </article>;
 }
-function Details({item,data,close,edit,observe,onQuickStatus,saved}){
+function Details({item,data,close,edit,observe,onQuickStatus,onReauth,onRefreshQuota,refreshing,saved}){
   const {openGraph,openTool,assistWith}=useWorkbench();
   const [name,setName]=useState('');
   return <Dialog title={item.title} onClose={close} wide>
-    <ResourcesCard item={item} click={edit} onQuickStatus={onQuickStatus} hideAsk/>
+    <ResourcesCard item={item} click={edit} onQuickStatus={onQuickStatus} onReauth={onReauth} onRefreshQuota={onRefreshQuota} refreshing={refreshing} expanded hideAsk/>
     <div className="actions"><Button onClick={()=>{close();assistWith(item.id,item.title);}}>让 AI 处理</Button><Button onClick={edit}>编辑定义</Button><Button onClick={observe}>登记事实</Button>
       <Button onClick={async()=>saved(await saveCall({action:'archive',id:item.id,version:item.version,archived:!item.archived}))}>{item.archived?'恢复':'归档'}</Button></div>
     <h3>关联</h3>{item.relatedIds.map(id=><p key={id}>{data.items.find(x=>x.id===id)?.title||id}</p>)}{item.toolIds.map(id=><Button key={id} onClick={()=>{close();return openTool(id);}}>打开关联工具 · {id.slice(-6)}</Button>)}<Connections sourceRef={'resource:'+encodeURIComponent(item.id)} title={item.title}/><Button onClick={()=>{close();openGraph('resource:'+encodeURIComponent(item.id));}}>关系图谱</Button>
@@ -224,24 +288,48 @@ export default function Resources({entry,closeEntry}){
   const close=()=>{setSelected(null);if(entry)closeEntry();};
   const tabs={overview:'总览',resource:'资源库',subscription:'订阅',account:'支付账户',filtered:'自定义视图',history:'动态',quotas:'已有 AI 额度'};
   const refreshing=quotas.data?.refreshing||[];
+  const reauthAntigravity=async()=>{
+    try{await quotas.update({action:'antigravityConnect'});toast('已打开浏览器，请完成 Google 授权');}
+    catch(e){toast(e.message,true);}
+  };
+  const refreshQuotaSource=async source=>{
+    try{await quotas.update({action:'refresh',source});}
+    catch(e){toast(e.message,true);}
+  };
+  const availableCount=active.filter(i=>i.state.availability==='available').length;
+  const attentionCount=active.filter(i=>i.state.availability!=='available'||i.state.notice.length||i.quotas.some(q=>!q.valid||q.card?.status)).length;
   return <section className="resource-center">
-    <div className="section-heading"><div><h2>个人资源中心</h2><p>记录可用权益、余额、有效期及它们与任务和工具的关系。</p></div><div className="actions">{tab!=='quotas'&&<Button disabled={!!refreshing.length||!quotas.data} onClick={()=>quotas.update({action:'refresh'}).catch(e=>toast(e.message,true))}>{refreshing.length?<><LoaderCircle size={15} className="spin"/>正在刷新额度</>:<><RefreshCw size={15}/>刷新额度</>}</Button>}<Button className="primary" onClick={()=>setDialog({edit:{...newItem(),kind:kinds[tab]?tab:'resource'}})}><Plus size={16}/>新增</Button></div></div>
-    <div className="actions">{Object.entries(tabs).map(([k,label])=><Button key={k} className={tab===k?'primary':'secondary'} onClick={()=>setTab(k)}>{label}</Button>)}</div>
+    <div className="resource-toolbar">
+      <div className="workspace-sections" role="tablist" aria-label="资源视图">{Object.entries(tabs).map(([k,label])=><Button key={k} aria-pressed={tab===k} onClick={()=>setTab(k)}>{label}</Button>)}</div>
+      <div className="actions">
+        {tab!=='quotas'&&<Button disabled={!!refreshing.length||!quotas.data} onClick={()=>quotas.update({action:'refresh'}).catch(e=>toast(e.message,true))}>{refreshing.length?<><LoaderCircle size={15} className="spin"/>刷新中</>:<><RefreshCw size={15}/>刷新额度</>}</Button>}
+        <Button className="primary" onClick={()=>setDialog({edit:{...newItem(),kind:kinds[tab]?tab:'resource'}})}><Plus size={16}/>新增</Button>
+      </div>
+    </div>
     {error&&<p className="alert error">{error}</p>}
-    {tab==='quotas'?<><QuotaTabs open change={v=>setTab(v?'quotas':'overview')} quotas={quotas}/>{/* existing component owns refresh and manual account management */}
-      <Button onClick={()=>go('tools')}>在工具箱管理完整额度卡片</Button></>:<>
-      <div className="field-pair"><Field label="搜索"><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="名称、标签、平台"/></Field><label className="check"><input type="checkbox" checked={includeArchived} onChange={e=>setArchived(e.target.checked)}/>显示已归档</label></div>
-      {tab==='overview'&&<div className="actions"><Badge>共 {active.length} 项</Badge><Badge>可用 {active.filter(i=>i.state.availability==='available').length} 项</Badge><Badge>需关注 {active.filter(i=>i.state.availability!=='available'||i.state.notice.length||i.quotas.some(q=>!q.valid||q.card?.status)).length} 项</Badge></div>}
-      {tab==='filtered'&&<div className="panel"><Choice label="已保存视图" value="" options={{'':'选择视图',...Object.fromEntries(data.views.map(v=>[v.id,v.title]))}} onChange={id=>{const v=data.views.find(x=>x.id===id);if(v){setFilter(v.filter);setQuery(v.filter.query||'');setViewName(v.title);}}}/>
-        <Choice label="类别" value={filter.kind||''} options={{'':'不限',...kinds}} onChange={kind=>setFilter(o=>({...o,kind}))}/>
-        <Choice label="状态" value={filter.status||''} options={{'':'不限',...statuses}} onChange={status=>setFilter(o=>({...o,status}))}/>
-        {Object.entries({expiresWithinDays:'未来几天到期',minPercent:'最低剩余额度百分比',unusedDays:'上次使用距今至少几天'}).map(([k,label])=><Field key={k} label={label}><input type="number" min="0" max={k==='minPercent'?100:36500} value={filter[k]??''} onChange={e=>setFilter(o=>({...o,[k]:readNum(e.target.value)}))}/></Field>)}
-        <Choice label="排序" value={filter.sort||'expiry'} options={{expiry:'近期时间变化',remaining:'剩余百分比',title:'名称',updated:'最近更新'}} onChange={sort=>setFilter(o=>({...o,sort}))}/>
-        <Field label="视图名"><input value={viewName} onChange={e=>setViewName(e.target.value)}/></Field><Button onClick={async()=>{await saveCall({action:'saveView',item:{title:viewName,filter:{...filter,query}}});setData(await api('resources'));toast('已保存视图');}}>保存当前视图</Button></div>}
-      {tab==='history'?active.flatMap(i=>i.events.map(e=>({...e,title:i.title,resourceId:i.id,pools:i.pools}))).sort((a,b)=>b.at.localeCompare(a.at)).map(e=><article className="panel resource-event" key={e.id}><Button className="text-button" onClick={()=>setSelected(e.resourceId)}>{e.title}</Button><strong>{formatEventTitle(e,e.pools)}</strong><small>{dateText(e.at)} · {e.source}</small><p>{e.note}</p></article>):<div className="resource-grid">{items.map(i=><ResourcesCard key={i.id} item={i} click={()=>setSelected(i.id)} onQuickStatus={(rec,pool)=>setDialog({observe:rec,initial:{type:'status',poolId:pool.id}})}/>)}</div>}
+    {tab==='quotas'?<><QuotaTabs open change={v=>setTab(v?'quotas':'overview')} quotas={quotas}/>
+      <div><Button onClick={()=>go('tools')}>在工具箱管理完整额度卡片</Button></div></>:<>
+      <div className="collection-bar">
+        <label className="search-input"><Search size={15}/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="搜索名称、标签、平台"/></label>
+        <label className="check"><input type="checkbox" checked={includeArchived} onChange={e=>setArchived(e.target.checked)}/>显示已归档</label>
+        {tab==='overview'&&<div className="resource-stats"><Badge>共 {active.length} 项</Badge><Badge value="active">可用 {availableCount} 项</Badge>{attentionCount>0&&<Badge value="running">需关注 {attentionCount} 项</Badge>}</div>}
+      </div>
+      {tab==='filtered'&&<div className="panel resource-filter-panel">
+        <div className="field-pair">
+          <Choice label="已保存视图" value="" options={{'':'选择视图',...Object.fromEntries(data.views.map(v=>[v.id,v.title]))}} onChange={id=>{const v=data.views.find(x=>x.id===id);if(v){setFilter(v.filter);setQuery(v.filter.query||'');setViewName(v.title);}}}/>
+          <Choice label="排序" value={filter.sort||'expiry'} options={{expiry:'近期时间变化',remaining:'剩余百分比',title:'名称',updated:'最近更新'}} onChange={sort=>setFilter(o=>({...o,sort}))}/>
+        </div>
+        <div className="field-pair">
+          <Choice label="类别" value={filter.kind||''} options={{'':'不限',...kinds}} onChange={kind=>setFilter(o=>({...o,kind}))}/>
+          <Choice label="状态" value={filter.status||''} options={{'':'不限',...statuses}} onChange={status=>setFilter(o=>({...o,status}))}/>
+        </div>
+        <div className="resource-filter-nums">{Object.entries({expiresWithinDays:'未来几天到期',minPercent:'最低剩余百分比',unusedDays:'未用天数下限'}).map(([k,label])=><Field key={k} label={label}><input type="number" min="0" max={k==='minPercent'?100:36500} value={filter[k]??''} onChange={e=>setFilter(o=>({...o,[k]:readNum(e.target.value)}))}/></Field>)}</div>
+        <div className="input-action"><input value={viewName} onChange={e=>setViewName(e.target.value)} placeholder="输入视图名称以保存"/><Button onClick={async()=>{await saveCall({action:'saveView',item:{title:viewName,filter:{...filter,query}}});setData(await api('resources'));toast('已保存视图');}}>保存视图</Button></div>
+      </div>}
+      {tab==='history'?active.flatMap(i=>i.events.map(e=>({...e,title:i.title,resourceId:i.id,pools:i.pools}))).sort((a,b)=>b.at.localeCompare(a.at)).map(e=><article className="panel resource-event" key={e.id}><Button className="text-button" onClick={()=>setSelected(e.resourceId)}>{e.title}</Button><strong>{formatEventTitle(e,e.pools)}</strong><small>{dateText(e.at)} · {e.source}</small><p>{e.note}</p></article>):<div className="resource-grid">{items.map(i=><ResourcesCard key={i.id} item={i} click={()=>setSelected(i.id)} onQuickStatus={(rec,pool)=>setDialog({observe:rec,initial:{type:'status',poolId:pool.id}})} onReauth={reauthAntigravity} onRefreshQuota={refreshQuotaSource} refreshing={refreshing}/>)}</div>}
       {!items.length&&tab!=='history'&&<Empty>通过页面右上角「让 AI 帮我」直接口述资源，或点新增手动录入。</Empty>}
     </>}
-    {selected&&item&&!dialog&&<Details key={item.id} item={item} data={data} close={close} edit={()=>setDialog({edit:item})} observe={()=>setDialog({observe:item})} onQuickStatus={(rec,pool)=>setDialog({observe:rec,initial:{type:'status',poolId:pool.id}})} saved={saved}/>}
+    {selected&&item&&!dialog&&<Details key={item.id} item={item} data={data} close={close} edit={()=>setDialog({edit:item})} observe={()=>setDialog({observe:item})} onQuickStatus={(rec,pool)=>setDialog({observe:rec,initial:{type:'status',poolId:pool.id}})} onReauth={reauthAntigravity} onRefreshQuota={refreshQuotaSource} refreshing={refreshing} saved={saved}/>}
     {dialog?.edit&&<Editor key={dialog.edit.id||'new'} item={dialog.edit} data={data} close={()=>setDialog(null)} saved={saved}/>}
     {dialog?.observe&&<RecordFact key={dialog.observe.id+(dialog.initial?.poolId||'')} item={dialog.observe} initial={dialog.initial} close={()=>setDialog(null)} saved={saved}/>}
   </section>;

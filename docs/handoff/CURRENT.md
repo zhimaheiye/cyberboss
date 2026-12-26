@@ -4,6 +4,8 @@
 
 ## 当前批次
 
+修复 Antigravity 重复授权卡片、补齐实时 Gemini 额度聚合并完成一轮工作台视觉与交互对齐优化：`src/desktop/antigravity-oauth.js` 改用兼容 Quota Deck 的 `ag-<hash>` ID 并按 ID/邮箱去重合并；当 `retrieveUserQuotaSummary` 不含 Gemini 组时，自动补充并置顶 `fetchAvailableModels` 的实时 Gemini 剩余比例与重置时间。`src/desktop/resources.js` 为引用额度透出 `source`，`web/src/Resources.jsx` 改为统一工具栏与搜索栏、消除重复标题、对齐所有权益行与「更新状态」按钮、内嵌额度进度条及「重新授权／单来源刷新」快捷按钮。`web/src/Quotas.jsx` 优化标题换行与重置倒计时，`web/src/WorkspaceNav.jsx` 替换重复导航图标，`web/style.css` 与 `web/views.css` 升级为更克制统一的设计令牌、粘性顶栏、语义徽章与卡片网格，并清除未读提醒 `border-left` 强调边；`web/sw.js` 升至 `cyberboss-shell-v16`。已在本机合并重复账号并实测读取到 Gemini 实时额度；未运行项目测试、构建或浏览器验收。
+
 为[个人资源中心](../features/resources.md)新增通用 `status`（状态型：现在可用／暂不可用，可选预计恢复时间，无进度条）额度池模式，支持卡片与详情页一键「更新状态」，并将多权益订阅（自动额度 + 不限量 + 状态型/重置池）收拢展示。同时将 [AI 额度](../features/ai-quotas.md)的 Antigravity 能力原生迁入 CyberBoss（`src/desktop/antigravity-oauth.js`）：支持 Google OAuth PKCE 登录、Windows DPAPI 账号及客户端配置存储、旧版 Quota Deck 账号一次性自动迁移、Windows 系统代理探测、明确中文错误提示，以及在额度卡片上直接「删除账号／条目」和「重新授权」。OAuth 客户端密钥不写入公开源码。待重启工作台后实机验收；未运行测试、构建或浏览器验证。
 
 修复 `a421df2` 引入的 CSS 特异性回归（`web/style.css`、`web/sw.js`）：`button:hover:not(:disabled)` 权重为 `(0,2,1)`，高于 `.goal-item-title:hover` 等 `(0,2,0)` 规则导致悬停仍显示深绿底。已用 `:where(...)` 将基础 `button` / `button:hover:not(:disabled)` / `button:disabled` 权重降为零，显式保留 `.primary:hover` 悬停加深，同步收敛 `.secondary` / `.icon-button` / `.text-button` / `.segmented button` 悬停权重并将 PWA shell 缓存升至 `v15`。CSS 按请求直读磁盘，强制刷新浏览器（`Ctrl+F5`）即可生效。未运行测试、构建或浏览器验收。

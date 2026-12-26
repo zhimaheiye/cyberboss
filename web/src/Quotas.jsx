@@ -121,7 +121,7 @@ function Reading({card}) {
     {card.windows.map((w,i)=><div className="quota-window" key={i}>
       <div><span>{w.label}</span><b>剩余 {amount(w)}</b></div>
       <progress value={w.remaining} max="100" aria-label={w.label+'剩余百分比'}/>
-      <small>{w.resetAt ? timeLabel(w.resetAt)+' 重置':'重置时间未知'}{!card.status && !w.usable?' · 本组暂不可用':''}</small>
+      <small>{w.resetAt ? timeLabel(w.resetAt)+' 重置'+(Date.parse(w.resetAt)>Date.now()?' · '+countdown(w.resetAt):'') : '重置时间未知'}{!card.status && !w.usable?' · 本组暂不可用':''}</small>
     </div>)}
     <div className="quota-expiry">{grant?'赠金':'订阅'}{card.expired?'已到期':'到期'} · {card.expiresOn || timeLabel(card.expiresAt) || '未知'}
       {card.expiresOn?'（手填）':card.subscriptionUntilStale?'（本机记录已滞后，可点设置手填）':card.subscriptionUntil?'（本机记录）':''}</div>
@@ -194,15 +194,17 @@ export function QuotaTabs({open,change,quotas}) {
       {!data && !error && <p>正在读取额度…</p>}
       <div className="quota-grid">{data?.cards.map(c=>
         <article key={c.id} className="quota-card" data-source={c.source}>
-          <div className="quota-line">
-            <strong>{c.name}</strong>
+          <div className="quota-card-head">
+            <div className="quota-card-title">
+              <strong>{c.name}</strong>
+              <small>{[({codex:'Codex',deepseek:'DeepSeek',antigravity:'Antigravity',gemini:'Gemini 网页',manual:'手动',custom:'Quota Deck · 手动'})[c.source],c.plan].filter(Boolean).join(' · ')}</small>
+            </div>
             <div className="actions">
               {c.source!=='manual' && <Button disabled={refreshing.includes(c.source)} className="icon-button" title="刷新同一来源的所有账号" aria-label={'刷新 '+c.name} onClick={()=>update({action:'refresh',source:c.source})}><RefreshCw size={15} className={refreshing.includes(c.source)?'spin':''}/></Button>}
               <Button className="icon-button" title="额度设置" aria-label={'设置 '+c.name} onClick={()=>setEditing({...c,version:data.version})}><Settings2 size={16}/></Button>
               {(c.source==='manual' || c.source==='antigravity') && <Button className="icon-button" title={c.source==='antigravity'?'删除账号':'删除条目'} aria-label={'删除 '+c.name} onClick={()=>removeCard(c)}><Trash2 size={15}/></Button>}
             </div>
           </div>
-          <small>{[({codex:'Codex',deepseek:'DeepSeek',antigravity:'Antigravity',gemini:'Gemini 网页',manual:'手动',custom:'Quota Deck · 手动'})[c.source],c.plan].filter(Boolean).join(' · ')}</small>
           <Reading card={c}/>
           {c.source==='deepseek' && !data.keySource && <Button onClick={()=>setEditing({...c,version:data.version})}>配置密钥</Button>}
           {c.source==='antigravity' && c.status && c.enabled!==false && <Button onClick={connectAntigravity}><LogIn size={15}/>重新授权</Button>}

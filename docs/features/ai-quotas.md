@@ -8,7 +8,7 @@
 | --- | --- |
 | ChatGPT · Codex | 使用本机 Codex 的 ChatGPT 登录，读取 [App Server](https://learn.chatgpt.com/docs/app-server) 的 `account/read` 和 `account/rateLimits/read`。按实际窗口时长显示剩余比例与重置时间，覆盖 Codex 主额度。订阅到期优先用手填日期，缺省时尝试读取邮箱、套餐匹配的本机 ID token 中的 `chatgpt_subscription_active_until`。它是本机记录，可能滞后；当已成功取得实时额度窗口且本机记录早于本次读取时间时，不判定为已到期，界面提示「本机记录已滞后，可点设置手填」。缺失时显示未知，不使用令牌失效时间。切换登录邮箱后清除上一账号的别名和手填日期。 |
 | DeepSeek 官方 API | 点卡片设置填写密钥，或在工作台进程环境中配置 `DEEPSEEK_API_KEY`。仅读取[官方余额](https://api-docs.deepseek.com/api/get-user-balance/)，分币种显示总额、赠金和充值。赠金到期日手填，赠金到期不影响充值余额。 |
-| Antigravity | 原生接入 Google OAuth PKCE 登录、Windows DPAPI 凭据加密与代理感知的 Cloud Code 额度读取，无需单独打开 Quota Deck。支持多账号直接连接、重新授权、停用／启用和在卡片上一键移除。若本机存在旧版 Quota Deck `antigravity-accounts.dpapi` 且 CyberBoss 尚未创建新存储，首次读取会自动迁移；OAuth 客户端信息通过环境变量（`CYBERBOSS_ANTIGRAVITY_CLIENT_ID` / `CYBERBOSS_ANTIGRAVITY_CLIENT_SECRET`）或本机 DPAPI 文件 `data/desktop/antigravity-oauth-client.dpapi` 配置，不写入公开源码。 |
+| Antigravity | 原生接入 Google OAuth PKCE 登录、Windows DPAPI 凭据加密与代理感知的 Cloud Code 额度读取，无需单独打开 Quota Deck。支持多账号直接连接、重新授权、停用／启用和在卡片上一键移除；重授权按 `ag-<hash>` 账号 ID 与邮箱自动去重，避免重复卡片。当 `retrieveUserQuotaSummary` 未返回 Gemini 组时，自动从 `fetchAvailableModels` 聚合出实时 Gemini 剩余比例并置顶展示（位于 Claude+GPT 之前）。若本机存在旧版 Quota Deck `antigravity-accounts.dpapi` 且 CyberBoss 尚未创建新存储，首次读取会自动迁移；OAuth 客户端信息通过环境变量（`CYBERBOSS_ANTIGRAVITY_CLIENT_ID` / `CYBERBOSS_ANTIGRAVITY_CLIENT_SECRET`）或本机 DPAPI 文件 `data/desktop/antigravity-oauth-client.dpapi` 配置，不写入公开源码。 |
 | Gemini 网页 | 沿用 Quota Deck 浏览器扩展和本机消息桥。刷新读取最近一次网页推送，工作台不操控浏览器。长时间未推送时，在装有扩展的浏览器中打开或刷新 Gemini。 |
 | 手动自定义 | 「手动添加」可创建多个账号，每项可设多个窗口。单位留空时填剩余百分比，填单位时录入剩余量与总量。已关联的手动条目须先解除所有引用才可删除。原 Deck 手动条目也会同步展示，原记录在 Deck 维护。 |
 

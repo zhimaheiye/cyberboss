@@ -31,6 +31,7 @@ const LEGACY_STORE_ENTROPY = 'AI Quota Deck independent Antigravity OAuth v1';
 const CLIENT_ENTROPY = 'CyberBoss Antigravity Client v1';
 
 const sha256Hex = text => crypto.createHash('sha256').update(text).digest('hex');
+const accountIdFor = subject => 'ag-' + sha256Hex(subject).slice(0, 16);
 const rowIdFor = accountId => 'antigravity-' + sha256Hex(sha256Hex(accountId)).slice(0, 24);
 const nowSec = () => Math.floor(Date.now() / 1000);
 const randomBase64Url = (bytes = 32) => crypto.randomBytes(bytes).toString('base64url');
@@ -423,12 +424,50 @@ function parseSummaryWindows(value) {
   return windows;
 }
 
-function parseModelWindows(value) {
+function parseGeminiBuckets(value) {
+  const models = value?.models;
+  if (!models || typeof models !== 'object') return [];
+  const buckets = new Map();
+  for (const [id, model] of Object.entries(models).slice(0, 256)) {
+    if (!id.startsWith('gemini')) continue;
+    const quota = model?.quotaInfo;
+    const fraction = quota?.remainingFraction;
+    if (typeof fraction !== 'number' || !Number.isFinite(fraction) || fraction < 0 || fraction > 1) continue;
+    const resetTime = typeof quota?.resetTime === 'string' ? quota.resetTime : '';
+    const key = `${resetTime}|${Math.round(fraction * 1000)}`;
+    if (!buckets.has(key)) buckets.set(key, { fraction, resetTime, ids: [], names: [] });
+    const entry = buckets.get(key);
+    entry.ids.push(id.toLowerCase());
+    if (model?.displayName) entry.names.push(String(model.displayName).toLowerCase());
+  }
+  const list = [...buckets.values()];
+  if (!list.length) return [];
+  const hasMultiple = list.length > 1;
+  return list.map(entry => {
+    let label = 'Gemini';
+    if (hasMultiple) {
+      const tokens = [...entry.ids, ...entry.names];
+      const hasPro = tokens.some(t => /(^|[^a-z])(pro|ultra|thinking)([^a-z]|$)/.test(t) && !t.includes('flash'));
+      const hasFlash = tokens.some(t => t.includes('flash'));
+      if (hasPro && !hasFlash) label = 'Gemini Pro';
+      else if (hasFlash && !hasPro) label = 'Gemini Flash';
+    }
+    return {
+      label,
+      remaining: Math.max(0, Math.min(100, entry.fraction * 100)),
+      resetAt: entry.fraction >= 1 ? null : toIso(rfc3339ToUnix(entry.resetTime)),
+      group: hasMultiple ? label : 'Gemini',
+    };
+  });
+}
+
+function parseModelWindows(value, skipGemini = false) {
   const models = value?.models;
   if (!models || typeof models !== 'object') return [];
   const windows = [];
   for (const [id, model] of Object.entries(models).slice(0, 256)) {
     if (!['gemini', 'claude', 'gpt'].some(prefix => id.startsWith(prefix))) continue;
+    if (skipGemini && id.startsWith('gemini')) continue;
     if (id.length > 128 || !/^[a-zA-Z0-9._-]+$/.test(id)) continue;
     const quota = model?.quotaInfo;
     const fraction = quota?.remainingFraction;
@@ -441,6 +480,16 @@ function parseModelWindows(value) {
     });
   }
   return windows;
+}
+
+function prioritizeGemini(windows) {
+  const gemini = [];
+  const other = [];
+  for (const w of windows) {
+    if (/gemini/i.test(w.group || w.label || '')) gemini.push(w);
+    else other.push(w);
+  }
+  return [...gemini, ...other];
 }
 
 function normalizeCachedWindow(w) {
@@ -513,15 +562,28 @@ async function fetchAccountQuota(account, client) {
     const summary = await cloudRpc(account, client, 'retrieveUserQuotaSummary', payload);
     windows = parseSummaryWindows(summary);
     if (windows == null) throw new Error('Antigravity 额度响应格式暂不支持');
+    if (!windows.some(w => /gemini/i.test(w.group || w.label || ''))) {
+      try {
+        const models = await cloudRpc(account, client, 'fetchAvailableModels', payload);
+        const geminiWindows = parseGeminiBuckets(models);
+        if (geminiWindows.length) {
+          windows = [...geminiWindows, ...windows];
+          source = 'native_oauth_summary_and_models';
+        }
+      } catch { /* non-fatal: keep summary windows if models endpoint fails */ }
+    }
   } catch (err) {
     if (err.httpStatus === 404 || err.httpStatus === 501) {
       const models = await cloudRpc(account, client, 'fetchAvailableModels', payload);
-      windows = parseModelWindows(models);
+      const geminiWindows = parseGeminiBuckets(models);
+      const otherWindows = parseModelWindows(models, geminiWindows.length > 0);
+      windows = [...geminiWindows, ...otherWindows];
       source = 'native_oauth_models';
     } else {
       throw err;
     }
   }
+  windows = prioritizeGemini(windows);
   if (!windows.length) {
     account.cache = null;
     return { windows: [], observedAt: null, issue: 'Google 未返回此账号的可用额度窗口' };
@@ -699,23 +761,33 @@ async function startConnect(dir, onComplete) {
       if (!subject || !email) throw new Error('Google 账号信息不完整');
       await withStoreLock(async () => {
         const store = await loadStore(dir);
-        const existing = store.accounts.findIndex(a => a.id === subject);
+        const accId = accountIdFor(subject);
+        const emailLower = email.toLowerCase();
+        const existing = store.accounts.findIndex(a =>
+          a.id === accId || a.id === subject || (a.label && a.label.toLowerCase() === emailLower));
         if (existing < 0 && store.accounts.length >= MAX_ACCOUNTS) {
           throw new Error(`最多支持连接 ${MAX_ACCOUNTS} 个 Antigravity 账号`);
         }
+        const prev = existing >= 0 ? store.accounts[existing] : null;
         const record = {
-          id: subject,
+          id: accId,
           label: email,
           access_token: tok.access_token,
           refresh_token: tok.refresh_token,
           expires_at: nowSec() + tok.expires_in,
-          project: existing >= 0 ? store.accounts[existing].project : null,
-          plan: existing >= 0 ? store.accounts[existing].plan : null,
+          project: prev?.project || null,
+          plan: prev?.plan || null,
           cache: null,
           disabled: false,
         };
-        if (existing >= 0) store.accounts[existing] = record;
-        else store.accounts.push(record);
+        if (existing >= 0) {
+          store.accounts[existing] = record;
+          // Remove any accidental sibling duplicate with the same email or subject id.
+          store.accounts = store.accounts.filter((a, i) =>
+            i === existing || (a.id !== accId && a.id !== subject && a.label?.toLowerCase() !== emailLower));
+        } else {
+          store.accounts.push(record);
+        }
         await saveStore(dir, store);
       });
       reply(res, 200, `已完成 ${email} 授权`);
@@ -743,4 +815,5 @@ module.exports = {
   loadStore,
   saveStore,
   rowIdFor,
+  accountIdFor,
 };

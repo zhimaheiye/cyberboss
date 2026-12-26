@@ -244,30 +244,36 @@
 .quota-tabs button[aria-pressed=true],
 .quota-tabs button[aria-pressed=true]:hover { background:var(--surface); border-color:transparent; color:var(--accent); box-shadow:0 2px 6px #20383110; }
 .quota-nav .quota-pick { text-align:left; white-space:normal; overflow-wrap:anywhere; }
-.quota-grid { display:grid; gap:14px; grid-template-columns:repeat(auto-fit,minmax(min(295px,100%),1fr)); align-items:start; }
+.quota-grid { display:grid; gap:16px; grid-template-columns:repeat(auto-fill,minmax(min(320px,100%),1fr)); align-items:stretch; }
 .quota-card {
-  --tone:#668e80;
-  display:grid; gap:9px; min-width:0; padding:17px 19px;
-  border:1px solid var(--line); border-radius:20px; box-shadow:var(--shadow); overflow-wrap:anywhere;
-  background:linear-gradient(145deg,color-mix(in srgb,var(--tone) 10%,var(--surface)),var(--surface) 68%);
+  --tone:#2f6b53;
+  display:flex; flex-direction:column; gap:12px; min-width:0; padding:18px 20px;
+  border:1px solid var(--line); border-radius:var(--radius); box-shadow:var(--shadow); overflow-wrap:break-word;
+  background:var(--surface); font-variant-numeric:tabular-nums;
 }
-.quota-card[data-source=deepseek] { --tone:#7493bf; }
-.quota-card[data-source=antigravity] { --tone:#9985bd; }
-.quota-card[data-source=gemini] { --tone:#c7859e; }
-.quota-card:is([data-source=manual],[data-source=custom]) { --tone:#c6985f; }
-.quota-card > .quota-line strong { flex:1; min-width:110px; font-size:16px; }
-.quota-card .actions { gap:1px; }
+.quota-card[data-source=deepseek] { --tone:#446fa8; }
+.quota-card[data-source=antigravity] { --tone:#725ca3; }
+.quota-card[data-source=gemini] { --tone:#a85a77; }
+.quota-card:is([data-source=manual],[data-source=custom]) { --tone:#9e7139; }
+.quota-card-head { display:flex; align-items:flex-start; justify-content:space-between; gap:10px; min-width:0; }
+.quota-card-title { min-width:0; flex:1; display:grid; gap:2px; }
+.quota-card-title strong { font-size:15px; line-height:1.4; color:var(--text); overflow-wrap:break-word; word-break:normal; }
+.quota-card-title small { font-size:12px; color:var(--muted); display:inline-flex; align-items:center; gap:6px; }
+.quota-card-title small::before { content:''; width:6px; height:6px; border-radius:50%; background:var(--tone); flex-shrink:0; }
+.quota-card-head .actions { gap:2px; flex-wrap:nowrap; flex-shrink:0; }
+.quota-card-head .icon-button { width:30px; height:30px; padding:6px; }
+.quota-card > .quota-line strong { flex:1; min-width:110px; font-size:15px; }
+.quota-card .actions { gap:2px; }
 .quota-card small, .quota-picker small { color:var(--muted); }
-.quota-card > .quota-line + small { margin-top:-7px; }
-.quota-window { display:grid; gap:4px; margin:4px 0; }
-.quota-window progress { appearance:none; width:100%; height:7px; border:none; border-radius:8px; overflow:hidden; background:var(--soft); }
-.quota-window progress::-webkit-progress-bar { background:var(--soft); }
-.quota-window progress::-webkit-progress-value { background:var(--tone); border-radius:8px; }
-.quota-window progress::-moz-progress-bar { background:var(--tone); }
-.quota-balance { display:grid; gap:5px; padding:12px 0; }
+.quota-window { display:grid; gap:5px; }
+.quota-window progress { appearance:none; width:100%; height:6px; border:none; border-radius:999px; overflow:hidden; background:#e5ebe6; }
+.quota-window progress::-webkit-progress-bar { background:#e5ebe6; }
+.quota-window progress::-webkit-progress-value { background:var(--tone); border-radius:999px; }
+.quota-window progress::-moz-progress-bar { background:var(--tone); border-radius:999px; }
+.quota-balance { display:grid; gap:4px; padding:10px 0; }
 .quota-balance strong { font-size:21px; font-variant-numeric:tabular-nums; }
-.quota-expiry { border-top:1px solid var(--line); padding-top:12px; font-size:13px; }
-.quota-warning { font-size:13px; color:#915d2d; }
+.quota-expiry { margin-top:auto; border-top:1px solid var(--line); padding-top:10px; font-size:12px; color:var(--muted); }
+.quota-warning { font-size:12px; color:var(--warn-ink); background:var(--warn-bg); padding:8px 10px; border-radius:8px; line-height:1.5; }
 .quota-details summary { margin:12px 0; cursor:pointer; color:var(--accent); }
 .quota-picker { display:grid; gap:8px; padding:14px; border:1px solid var(--line); border-radius:14px; overflow-wrap:anywhere; }
 .quota-window-edit { display:grid; gap:10px; grid-template-columns:minmax(0,1fr) minmax(72px,25%); align-items:end; }

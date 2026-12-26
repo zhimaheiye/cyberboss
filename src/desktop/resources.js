@@ -62,7 +62,7 @@ class Resources{
       const current=catalog.items.find(c=>c.id===ref.id);
       const requiresIdentity=['codex','gemini','deepseek'].includes(ref.source);
       const valid=current&&current.source===ref.source&&(!requiresIdentity||ref.identity&&current.identity===ref.identity);
-      return {id:ref.id,name:current?.name||ref.id,valid:!!valid,reason:catalog.error||(!current?'额度来源未读到':!valid?'账号关联待核对':''),
+      return {id:ref.id,source:ref.source,name:current?.name||ref.id,valid:!!valid,reason:catalog.error||(!current?'额度来源未读到':!valid?'账号关联待核对':''),
         card:valid?safeCard(current.card):null};
     });
     if(state.availability==='available'&&bound.length&&quotas.every(q=>!q.valid||!q.card||q.card.status))state.availability='unknown';
