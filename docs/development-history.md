@@ -2,6 +2,10 @@
 
 此文件按阶段记录需求、结果和未完成事项。早期工作由现有 Git、源码、文档与会话补记，不能把补记日期当作每项变更的原始提交时间。真实业务流水、聊天与截图不进入公开历史。
 
+## 2026-12-26 · 全部额度卡片支持移除与恢复
+
+在 [AI 额度](features/ai-quotas.md)卡片头部与设置弹窗统一开放删除／移除按钮：工作台手动条目与 Antigravity 账号直接删除，Deck 手动条目、Gemini 网页、Codex、DeepSeek 等来源支持一键移除（写入 `hidden` 列表，隐藏的 Gemini 不再轮询）并在页脚恢复栏还原；若仍被资源或工具引用，确认时支持一键解除关联并移除（`src/desktop/quotas.js`、`web/src/Quotas.jsx`、`web/views.css`）。未运行测试、构建、重启或浏览器验收。
+
 ## 2026-12-26 · Antigravity 去重、Gemini 额度置顶与工作台 UI 优化
 
 修复重授权因 subject ID 格式不一致产生重复 Antigravity 卡片的问题（`src/desktop/antigravity-oauth.js` 改用 `ag-<sha256前16位>` 并按邮箱去重），并在 `retrieveUserQuotaSummary` 仅返回 `Claude+GPT` 时自动从 `fetchAvailableModels` 聚合实时 Gemini 剩余额度置顶展示。重构[个人资源中心](features/resources.md)（`web/src/Resources.jsx`）：去除重复标题，对齐权益行与「更新状态」按钮，内嵌额度进度条与「重新授权／刷新」按钮（无需跳转到「已有 AI 额度」）；同步优化 [AI 额度](features/ai-quotas.md)卡片布局与重置倒计时、导航图标以及全局设计令牌、粘性顶栏、语义徽章、未读提示样式，并将 `web/sw.js` 升至 `v16`。已本机合并重复账号并验证 Gemini 实时读数，通过 Impeccable 静态检查（修复唯一 `side-tab` 警告）；未运行项目测试、构建或浏览器验收。

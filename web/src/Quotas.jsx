@@ -74,9 +74,9 @@ function Editor({card,version,keySource,update,close,onConnect,onRemove}) {
     close();
     if (deepseek) await update({action:'refresh',source:'deepseek'});
   }
-  const remove = (manual || ag) && card.id && <Button className="text-button" onClick={async()=>{
-    await onRemove(card); close();
-  }}>删除{ag?'账号':'条目'}</Button>;
+  const remove = card.id && <Button className="text-button" onClick={async()=>{
+    if (await onRemove(card)) close();
+  }}>{ag?'删除账号':manual?'删除条目':'移除卡片'}</Button>;
   return <Dialog title={card.name || '新建手动额度'} onClose={close}>
     <Form onSave={save} footer={remove}>
       {ag && <div className="actions">
@@ -167,13 +167,29 @@ export function QuotaTabs({open,change,quotas}) {
     } catch (e) { toast(e.message,true); }
   }
   async function removeCard(c) {
-    const isAg = c.source === 'antigravity';
-    if (!window.confirm(isAg ? `移除账号「${c.name}」？` : `删除手动额度「${c.name}」？`)) return;
+    const isAg = c.source === 'antigravity', isManual = c.source === 'manual';
+    const prompt = isAg
+      ? `删除账号「${c.name}」？`
+      : isManual
+        ? `删除手动额度「${c.name}」？`
+        : `移除额度卡片「${c.name}」？（可在页面底部恢复显示）`;
+    if (!window.confirm(prompt)) return false;
     try {
-      if (isAg) await update({action:'antigravityRemove',id:c.id});
-      else await update({action:'remove',id:c.id,version:data.version});
-      toast(isAg ? '已移除账号' : '已删除条目');
-    } catch (e) { toast(e.message,true); }
+      await update({action:'remove',id:c.id,version:data.version});
+      toast(isAg ? '已删除账号' : isManual ? '已删除条目' : '已移除卡片');
+      return true;
+    } catch (e) {
+      if (/被引用|解除/.test(e.message || '')) {
+        if (!window.confirm('此额度仍在资源中心或工具箱中被引用，是否同时解除关联并移除？')) return false;
+        try {
+          await update({action:'remove',id:c.id,version:data.version,forceUnbind:true});
+          toast(isAg ? '已解除关联并删除账号' : isManual ? '已解除关联并删除条目' : '已解除关联并移除卡片');
+          return true;
+        } catch (err) { toast(err.message,true); return false; }
+      }
+      toast(e.message,true);
+      return false;
+    }
   }
   return <>
     <div className="quota-line quota-nav">
@@ -202,7 +218,7 @@ export function QuotaTabs({open,change,quotas}) {
             <div className="actions">
               {c.source!=='manual' && <Button disabled={refreshing.includes(c.source)} className="icon-button" title="刷新同一来源的所有账号" aria-label={'刷新 '+c.name} onClick={()=>update({action:'refresh',source:c.source})}><RefreshCw size={15} className={refreshing.includes(c.source)?'spin':''}/></Button>}
               <Button className="icon-button" title="额度设置" aria-label={'设置 '+c.name} onClick={()=>setEditing({...c,version:data.version})}><Settings2 size={16}/></Button>
-              {(c.source==='manual' || c.source==='antigravity') && <Button className="icon-button" title={c.source==='antigravity'?'删除账号':'删除条目'} aria-label={'删除 '+c.name} onClick={()=>removeCard(c)}><Trash2 size={15}/></Button>}
+              <Button className="icon-button" title={c.source==='antigravity'?'删除账号':c.source==='manual'?'删除条目':'移除卡片'} aria-label={'删除 '+c.name} onClick={()=>removeCard(c)}><Trash2 size={15}/></Button>
             </div>
           </div>
           <Reading card={c}/>
@@ -218,6 +234,10 @@ export function QuotaTabs({open,change,quotas}) {
           </div>
         </article>)}
       </div>
+      {data?.hiddenCards?.length > 0 && <div className="quota-hidden-bar">
+        <small>已隐藏 {data.hiddenCards.length} 项额度：</small>
+        {data.hiddenCards.map(h=><Button key={h.id} className="text-button" onClick={()=>update({action:'restore',id:h.id}).then(()=>toast(`已恢复「${h.name}」`)).catch(e=>toast(e.message,true))}>恢复 {h.name}</Button>)}
+      </div>}
       {editing && <Editor card={editing} version={editing.version} update={update} keySource={data.keySource} onConnect={connectAntigravity} onRemove={removeCard} close={()=>setEditing(null)}/>}
     </>}
   </>;

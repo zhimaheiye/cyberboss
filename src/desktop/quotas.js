@@ -82,6 +82,38 @@ function describe(source, row, settings, error, now) {
     status, windows:windows.map(w=>({...w,usable:!status && usable.includes(w)})), deadline:deadlines[0] || null};
 }
 
+function unbindQuota(id, tools) {
+  const now = new Date().toISOString();
+  if (tools?.resources) {
+    const resData = tools.resources.load();
+    let changed = false;
+    for (const item of resData.items) {
+      const before = item.quotaBindings?.length || 0;
+      if (!before) continue;
+      const next = item.quotaBindings.filter(q => q.id !== id);
+      if (next.length !== before) {
+        item.quotaBindings = next;
+        item.version = (item.version || 0) + 1;
+        item.updatedAt = now;
+        changed = true;
+      }
+    }
+    if (changed) tools.resources.persist(resData);
+  }
+  if (tools) {
+    const tbData = tools.load();
+    let changed = false;
+    for (const item of tbData.tools) {
+      if (!item.quotaIds?.includes(id)) continue;
+      item.quotaIds = item.quotaIds.filter(q => q !== id);
+      item.version = (item.version || 0) + 1;
+      item.updatedAt = now;
+      changed = true;
+    }
+    if (changed) tools.save(tbData);
+  }
+}
+
 class Quotas {
   constructor(dir, config, changed) {
     this.dir = dir;
@@ -106,7 +138,8 @@ class Quotas {
     this.changed();
   }
   view() {
-    const state = this.load(), now = Date.now(), cards = [], notices = [];
+    const state = this.load(), now = Date.now(), allCards = [], notices = [];
+    const hiddenSet = new Set(Array.isArray(state.hidden) ? state.hidden : []);
     const keySource = state.keyBlob ? 'local' : process.env.DEEPSEEK_API_KEY ? 'env' : '';
     for (const source of Object.keys(sources)) {
       const {rows=[], error, checkedAt} = state.readings[source] || {};
@@ -117,13 +150,15 @@ class Quotas {
       }
       for (const row of rows.length ? rows : [{id:source}]) {
         const issue = source === 'deepseek' && !keySource ? '请先配置官方 API 密钥' : error || row.issue;
-        cards.push(describe(source,row,state.settings[row.id] || {},issue,now));
+        allCards.push(describe(source,row,state.settings[row.id] || {},issue,now));
       }
     }
-    for (const row of state.manual) cards.push(describe('manual',row,state.settings[row.id],null,now));
+    for (const row of state.manual) allCards.push(describe('manual',row,state.settings[row.id] || {},null,now));
+    const cards = allCards.filter(c => !hiddenSet.has(c.id));
+    const hiddenCards = allCards.filter(c => hiddenSet.has(c.id)).map(({id, name, source}) => ({id, name, source}));
     const order = card => card.deadline ? Date.parse(card.deadline.at) : card.status ? Infinity : Number.MAX_SAFE_INTEGER;
     cards.sort((a,b)=>order(a)-order(b));
-    return {cards, notices, version:state.version, keySource, revision:this.revision,
+    return {cards, hiddenCards, notices, version:state.version, keySource, revision:this.revision,
       refreshing:[...this.pending.keys()],
       antigravityConnecting:readers.antigravityOAuth.isConnecting()};
   }
@@ -136,6 +171,7 @@ class Quotas {
     const state = this.load();
     if (this.pending.has(source)) return this.pending.get(source);
     if (onlyDue && Date.now()-Date.parse(state.readings[source]?.checkedAt) < 5*minute - 1000) return;
+    if (source === 'gemini' && Array.isArray(state.hidden) && state.hidden.includes('gemini')) return;
     if (source === 'deepseek' && !state.keyBlob && !process.env.DEEPSEEK_API_KEY) return;
     const run = this.read(source,state.keyBlob).finally(()=>{
       if (this.pending.get(source) === run) this.pending.delete(source);
@@ -200,21 +236,46 @@ class Quotas {
       await this.refresh('antigravity', false);
       return this.view();
     }
-    if (input.action === 'antigravityRemove') {
-      const id = text(input.id || '', 120);
-      if (tools.resources?.load().items.some(r=>r.quotaBindings?.some(q=>q.id===id))) throw new Error('请先解除资源中心对这项额度的引用（含已归档资源）');
-      if (tools.load().tools.some(t=>t.quotaIds?.includes(id))) throw new Error('请先解除工具对这项额度的引用（含已归档工具）');
-      await readers.antigravityOAuth.removeAccount(this.dir, id);
+    if (input.action === 'restore') {
       const state = this.load();
-      delete state.settings[id];
-      if (state.readings.antigravity?.rows) {
-        state.readings.antigravity.rows = state.readings.antigravity.rows.filter(r=>r.id!==id);
+      const hidden = Array.isArray(state.hidden) ? state.hidden : [];
+      state.hidden = input.id ? hidden.filter(h => h !== input.id) : [];
+      state.version++;
+      this.write(state);
+      return this.view();
+    }
+    if (input.action === 'antigravityRemove' || input.action === 'remove') {
+      const id = text(input.id || '', 120);
+      const state = this.load();
+      if (input.action === 'remove' && input.version !== undefined && state.version !== input.version)
+        throw new Error('额度设置已变更，请重新打开');
+      const existing = this.view().cards.find(c => c.id === id);
+      if (input.id && !existing) throw new Error('额度条目已变化，请重新打开');
+      const inResources = !!tools?.resources?.load().items.some(r => r.quotaBindings?.some(q => q.id === id));
+      const inTools = !!tools?.load().tools.some(t => t.quotaIds?.includes(id));
+      if ((inResources || inTools) && input.forceUnbind !== true) {
+        throw new Error('此额度仍在资源中心或工具箱被引用，请先解除引用');
+      }
+      if (inResources || inTools) unbindQuota(id, tools);
+      const source = input.action === 'antigravityRemove' ? 'antigravity' : existing?.source;
+      if (source === 'manual') {
+        state.manual = state.manual.filter(row => row.id !== id);
+        delete state.settings[id];
+      } else if (source === 'antigravity') {
+        await readers.antigravityOAuth.removeAccount(this.dir, id);
+        delete state.settings[id];
+        if (state.readings.antigravity?.rows) {
+          state.readings.antigravity.rows = state.readings.antigravity.rows.filter(r => r.id !== id);
+        }
+      } else {
+        const hidden = Array.isArray(state.hidden) ? state.hidden : [];
+        state.hidden = [...new Set([...hidden, id])];
       }
       state.version++;
       this.write(state);
       return this.view();
     }
-    if (!['save','remove'].includes(input.action)) throw new Error('未知额度操作');
+    if (input.action !== 'save') throw new Error('未知额度操作');
     const id = input.id || 'manual-' + randomUUID();
     const key = id === 'deepseek' ? text(input.key || '', 4096) : '';
     if (key && /\s/.test(key)) throw new Error('密钥中不能包含空格');
@@ -223,26 +284,18 @@ class Quotas {
     if (state.version !== input.version) throw new Error('额度设置已变更，请重新打开');
     const existing = this.view().cards.find(c=>c.id===id);
     if (input.id && !existing) throw new Error('额度条目已变化，请重新打开');
-    if (input.action === 'remove') {
-      if (existing?.source !== 'manual') throw new Error('只能删除工作台手动条目');
-      if (tools.resources?.load().items.some(r=>r.quotaBindings?.some(q=>q.id===id))) throw new Error('请先解除资源中心对这项额度的引用（含已归档资源）');
-      if (tools.load().tools.some(t=>t.quotaIds?.includes(id))) throw new Error('请先解除工具对这项额度的引用（含已归档工具）');
-      state.manual = state.manual.filter(row=>row.id!==id);
-      delete state.settings[id];
-    } else {
-      const name = text(input.name || '',100);
-      const expiresOn = input.expiresOn ? toolValidity({mode:'fixed',expiresOn:input.expiresOn}).expiresOn : '';
-      if (!existing || existing.source === 'manual') {
-        const entry = manual({...input,name},id);
-        state.manual = [...state.manual.filter(row=>row.id!==id),entry];
-      }
-      state.settings[id] = {name,expiresOn};
-      if (id === 'deepseek' && (protectedKey || input.clearKey)) {
-        this.pending.delete('deepseek');
-        state.keyBlob = protectedKey;
-        state.keyIdentity = protectedKey ? randomUUID() : null;
-        delete state.readings.deepseek;
-      }
+    const name = text(input.name || '',100);
+    const expiresOn = input.expiresOn ? toolValidity({mode:'fixed',expiresOn:input.expiresOn}).expiresOn : '';
+    if (!existing || existing.source === 'manual') {
+      const entry = manual({...input,name},id);
+      state.manual = [...state.manual.filter(row=>row.id!==id),entry];
+    }
+    state.settings[id] = {name,expiresOn};
+    if (id === 'deepseek' && (protectedKey || input.clearKey)) {
+      this.pending.delete('deepseek');
+      state.keyBlob = protectedKey;
+      state.keyIdentity = protectedKey ? randomUUID() : null;
+      delete state.readings.deepseek;
     }
     state.version++;
     this.write(state);

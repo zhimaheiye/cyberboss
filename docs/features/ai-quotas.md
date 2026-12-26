@@ -10,7 +10,7 @@
 | DeepSeek 官方 API | 点卡片设置填写密钥，或在工作台进程环境中配置 `DEEPSEEK_API_KEY`。仅读取[官方余额](https://api-docs.deepseek.com/api/get-user-balance/)，分币种显示总额、赠金和充值。赠金到期日手填，赠金到期不影响充值余额。 |
 | Antigravity | 原生接入 Google OAuth PKCE 登录、Windows DPAPI 凭据加密与代理感知的 Cloud Code 额度读取，无需单独打开 Quota Deck。支持多账号直接连接、重新授权、停用／启用和在卡片上一键移除；重授权按 `ag-<hash>` 账号 ID 与邮箱自动去重，避免重复卡片。当 `retrieveUserQuotaSummary` 未返回 Gemini 组时，自动从 `fetchAvailableModels` 聚合出实时 Gemini 剩余比例并置顶展示（位于 Claude+GPT 之前）。若本机存在旧版 Quota Deck `antigravity-accounts.dpapi` 且 CyberBoss 尚未创建新存储，首次读取会自动迁移；OAuth 客户端信息通过环境变量（`CYBERBOSS_ANTIGRAVITY_CLIENT_ID` / `CYBERBOSS_ANTIGRAVITY_CLIENT_SECRET`）或本机 DPAPI 文件 `data/desktop/antigravity-oauth-client.dpapi` 配置，不写入公开源码。 |
 | Gemini 网页 | 沿用 Quota Deck 浏览器扩展和本机消息桥。刷新读取最近一次网页推送，工作台不操控浏览器。长时间未推送时，在装有扩展的浏览器中打开或刷新 Gemini。 |
-| 手动自定义 | 「手动添加」可创建多个账号，每项可设多个窗口。单位留空时填剩余百分比，填单位时录入剩余量与总量。已关联的手动条目须先解除所有引用才可删除。原 Deck 手动条目也会同步展示，原记录在 Deck 维护。 |
+| 手动自定义 | 「手动添加」可创建多个账号，每项可设多个窗口。单位留空时填剩余百分比，填单位时录入剩余量与总量。所有额度卡片右上角与设置弹窗均提供删除／移除按钮：工作台手动条目与 Antigravity 账号直接删除，其他外部来源（如 Deck 手动条目、Gemini 网页、Codex、DeepSeek）移除后移入页面底部「已隐藏」栏并可随时一键恢复；若仍被资源中心或工具引用，确认时可一键解除关联并移除。 |
 
 打开首页「今天」、个人资源中心（含总览及各分页）、工具箱或工具详情时均会按需自动刷新（5 分钟冷却，页面可见时每 5 分钟检查一次），支持在个人资源中心顶部和「AI 额度」页手动刷新。Agent 通过 `cb_toolbox`（`quotas`）或 `cb_resources`（`list` / `overview` / `opportunities` / `get`）读取前也会自动刷新到期的额度来源（最多等待 15 秒；`cb_toolbox` `quotas` 传 `refresh: true` 可强制刷新）。不会调用模型生成内容。读取失败保留上次读数并标明状态。Gemini 超过五分钟、其他自动来源超过十五分钟视为过时，手动条目保留实际记录时间。手动数据跨过重置时间后需更新。
 

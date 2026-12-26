@@ -274,6 +274,8 @@
 .quota-balance strong { font-size:21px; font-variant-numeric:tabular-nums; }
 .quota-expiry { margin-top:auto; border-top:1px solid var(--line); padding-top:10px; font-size:12px; color:var(--muted); }
 .quota-warning { font-size:12px; color:var(--warn-ink); background:var(--warn-bg); padding:8px 10px; border-radius:8px; line-height:1.5; }
+.quota-hidden-bar { display:flex; align-items:center; flex-wrap:wrap; gap:6px; padding-top:6px; }
+.quota-hidden-bar .text-button { font-size:12px; padding:4px 8px; }
 .quota-details summary { margin:12px 0; cursor:pointer; color:var(--accent); }
 .quota-picker { display:grid; gap:8px; padding:14px; border:1px solid var(--line); border-radius:14px; overflow-wrap:anywhere; }
 .quota-window-edit { display:grid; gap:10px; grid-template-columns:minmax(0,1fr) minmax(72px,25%); align-items:end; }
