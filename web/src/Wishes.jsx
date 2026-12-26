@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { api, Button, Dialog, Field, Form, localDate, useWorkbench } from './shared';
+import { AskAbout } from './PageAssistant';
 
 const tags = { category: '分类', scene: '场景', device: '设备' };
 const emptyFilters = { category: '', scene: '', device: '', minutes: '' };
@@ -63,7 +64,7 @@ function Editor({ editor, close, change, data, focus, options }) {
 }
 
 export default function Wishes() {
-  const { toast } = useWorkbench();
+  const { state, toast } = useWorkbench();
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [editor, setEditor] = useState(null);
@@ -83,7 +84,7 @@ export default function Wishes() {
     load();
     window.addEventListener('focus', load);
     return () => { request.current++; window.removeEventListener('focus', load); };
-  }, [load, editor]);
+  }, [load, editor, state.pageRevisions?.wish]);
   useEffect(() => {
     if (editor || !data?.today || busy) return;
     const midnight = Date.parse(data.today + 'T00:00:00+08:00') + 86400000;
@@ -174,7 +175,8 @@ export default function Wishes() {
         {!wishes.length && <p>想到喜欢的事，写一句话就能留下来。</p>}
         {wishes.map(w => <article key={w.id} className="wish-row">
           <div><WishText wish={w}/><small>{w.locked ? '本期结束后可抽' : '可抽取'}</small></div>
-          <div className="wish-actions"><Button className="text-button" disabled={busy} onClick={() => edit('saveWish', w)}>编辑</Button>
+          <div className="wish-actions"><AskAbout id={w.id} title={w.title}/>
+            <Button className="text-button" disabled={busy} onClick={() => edit('saveWish', w)}>编辑</Button>
             <Button className="text-button" disabled={busy} onClick={() => edit('deleteWish', w)}>删除</Button></div>
         </article>)}
       </section>

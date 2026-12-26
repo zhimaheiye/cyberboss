@@ -266,7 +266,7 @@ function App() {
   const visibleTasks = tasks.filter(workbenchTaskFilter(state.jobs));
   const noteRevision = state.noteRevision;
   const value={state,connected,refresh,tasks:visibleTasks,goalBook,hiddenTaskCount:tasks.length-visibleTasks.length,taskLoading,taskError,includeCompleted,setIncludeCompleted,refreshTasks,go,ask,draft,clearDraft,toast,openMessage,readReminder,openInbox,enablePush,notificationStatus,selectedJob,setSelectedJob,openJob,editJob,acknowledgeJob,openTask,openTool,openGuide,openNote,openSource,openGraph,messageFocus,noteRevision,assistWith,setPageFocus};
-  const showAssistant = page !== 'overview' && page !== 'chat' && page !== 'wishes';
+  const showAssistant = page !== 'overview' && page !== 'chat';
   const assistantOpen = assistant?.page === page && assistant.open;
   const assistantFocus = assistant?.targetId || assistant?.section ? assistant : pageFocus;
   let clearFocus = assistant?.targetId ? () => assistWith() : null;

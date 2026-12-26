@@ -2,6 +2,10 @@
 
 此文件按阶段记录需求、结果和未完成事项。早期工作由现有 Git、源码、文档与会话补记，不能把补记日期当作每项变更的原始提交时间。真实业务流水、聊天与截图不进入公开历史。
 
+## 2026-12-26 · 愿望寄存处接入页内 AI 与 cb_wishes 工具
+
+为[愿望寄存处](features/wishes.md)补齐页头「让 AI 帮我」与每条愿望的 `AskAbout` 入口，将 `wishes` 加入 `page-actions.js` 允许范围，新增 `cb_wishes` 工具（在 `wishes.js` 导出 `wishTool`，支持自然语言部分更新与单条聚焦保护，复用 `Wishes` 校验与版本检查），并接入 `magpie-agent.js`、`desktop-instructions.md` 与 `pageRevisions.wish` 实时重载。未运行测试、语法检查、构建、重启或浏览器验收。
+
 ## 2026-12-26 · AI 额度过期误判修复与总览自动刷新
 
 修复 [AI 额度](features/ai-quotas.md)在未手填到期日时，本机 `auth.json` 中滞后的 `chatgpt_subscription_active_until` 将实时返回有效窗口的当期 Codex 订阅误判为「已到期」的问题，并在卡片及设置表单提示本机记录已滞后。新增 `Quotas.refreshDue()`（复用 5 分钟冷却与单飞去重，可限制等待时长），在首页「今天」、[个人资源中心](features/resources.md)（全标签页，非额度页增加「刷新额度」按钮）、工具箱、工具详情以及 Agent 调用 `cb_toolbox(quotas)`、`cb_resources`（`list` / `overview` / `opportunities` / `get`）时自动刷新到期额度来源。未运行测试、语法检查、构建、重启或浏览器验收。

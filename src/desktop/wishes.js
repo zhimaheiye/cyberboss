@@ -151,4 +151,42 @@ class Wishes {
   }
 }
 
-module.exports = { Wishes, WishConflict };
+function wishTool(app, args = {}, actor = 'agent') {
+  const focus = actor === 'agent' && require('./page-actions').chatRequest(app).pageContext;
+  const { action } = args;
+  if (action === 'list') return app.wishes.view();
+  if (!['saveFocus', 'endFocus', 'saveWish', 'deleteWish', 'draw', 'putBack', 'redeem'].includes(action)) {
+    throw new Error('未知愿望寄存处操作');
+  }
+  if (focus?.page === 'wishes' && focus.targetId && ['saveWish', 'deleteWish'].includes(action) && args.id !== focus.targetId) {
+    throw new Error('当前对话已指定一条愿望，请切回整页后操作其他记录');
+  }
+  const current = app.wishes.view();
+  const input = { action, revision: args.revision, ...(args.id !== undefined ? { id: args.id } : {}) };
+  if (action === 'saveFocus') {
+    const prev = args.id != null ? current.focuses.find(f => f.id === args.id) : null;
+    input.title = args.title !== undefined ? args.title : prev?.title;
+    input.start = args.start !== undefined ? args.start : (prev ? prev.start : current.today);
+    input.end = args.end !== undefined ? args.end : prev?.end;
+  } else if (action === 'saveWish') {
+    const prev = args.id != null ? current.wishes.find(w => w.id === args.id) : null;
+    input.title = args.title !== undefined ? args.title : prev?.title;
+    input.category = args.category !== undefined ? args.category : prev?.category;
+    input.scene = args.scene !== undefined ? args.scene : prev?.scene;
+    input.device = args.device !== undefined ? args.device : prev?.device;
+    const rawMinutes = args.minutes !== undefined ? args.minutes : prev?.minutes;
+    input.minutes = rawMinutes === 0 ? null : rawMinutes;
+    const rawFocusId = args.focusId !== undefined ? args.focusId : prev?.focusId;
+    input.focusId = rawFocusId === '' ? null : rawFocusId;
+  } else if (action === 'draw') {
+    input.category = args.category;
+    input.scene = args.scene;
+    input.device = args.device;
+    input.minutes = args.minutes === 0 ? null : args.minutes;
+  }
+  const view = app.wishes.update(input);
+  app.pageRevisions.wish = (app.pageRevisions.wish || 0) + 1;
+  return view;
+}
+
+module.exports = { Wishes, WishConflict, wishTool };

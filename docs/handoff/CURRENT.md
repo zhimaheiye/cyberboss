@@ -4,6 +4,8 @@
 
 ## 当前批次
 
+为「随手用 → [愿望寄存处](../features/wishes.md)」补齐页内 AI 介入能力：页头恢复「让 AI 帮我」入口，每条愿望行补充单条 `AskAbout` 按钮，新增 `cb_wishes` 工具（`wishTool` 复用 `Wishes` 规则与版本检查，同步接入 `page-actions.js`、`magpie-agent.js`、`desktop-instructions.md`），写入后递增 `pageRevisions.wish` 触发页面实时刷新。支持自然语言寄存／编辑／删除愿望、设定或结束生活重心以及抽取／放回／兑现。待重启工作台后实机验收；未运行测试、构建或浏览器验证。
+
 修复 [AI 额度](../features/ai-quotas.md)中 Codex 订阅误判过期及刷新触发分散问题：当未手填到期日、Codex 已成功返回实时限额窗口且本机 `auth.json` 中的 `chatgpt_subscription_active_until` 早于本次读取时间时，不再判定为 `已到期` 或屏蔽窗口可用性与优先级排序，卡片与设置弹窗会提示本机记录已滞后。同步在首页「今天」、个人资源中心（含总览及顶部「刷新额度」按钮）、工具箱、工具详情，以及 Agent 调用 `cb_toolbox(quotas)` / `cb_resources` 读取前接入按需自动刷新（5 分钟冷却，Agent 最长等待 15 秒，`cb_toolbox` 支持 `refresh: true`）。待刷新或重启工作台后实机验收；未运行测试、构建或浏览器验证。
 
 已完成一轮工作台全局 UI 对比度与交互状态优化（`web/style.css`、`web/views.css`、`web/goals.css`、`web/graph.css`、`web/habits.css`）：修复全局 `button:hover` 深绿底色泄漏到浅色／透明按钮导致深字配深底难以辨认的问题（目标与待办标题、全局 `.segmented` 分段切换、减少决策场景卡片、任务详情到点提醒行、额度与目标对话标签），修复深色 Toast 关闭按钮悬停白字配浅底问题，补齐禁用按钮悬停拦截、缺失的悬停反馈、`a.secondary` 链接按钮样式、非错误 `.alert` 提示底框，并整体提升弱对比文字与徽章的可读性。仅改前端样式，待刷新或下次启动后实机确认，未运行测试、构建或浏览器验收。

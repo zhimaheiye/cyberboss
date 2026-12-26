@@ -215,6 +215,7 @@ async function startDesktop(config) {
           case '/api/wishes':
             if (auth) throw new Error('请在本机工作台操作愿望寄存处');
             result = app.wishes.update(body);
+            app.pageRevisions.wish = (app.pageRevisions.wish || 0) + 1;
             break;
           case '/api/decision-guide': return json(res, 200, app.decisionGuide.save(body));
           case '/api/decision-matrices': return json(res, 200, app.decisionMatrices.save(body));

@@ -191,6 +191,7 @@ function GoalInterview({page,targetId,start}) {
 
 const examples = {
   resources: '帮我登记一个领取后六小时到期的 API，或把长期资源和每月额度关联起来。',
+  wishes: '帮我把这几个想做的奖励寄存下来，或按我说的设定这段时间的生活重心。',
   music: '帮我把这几首歌加入播放馆，每首找一个 B 站完整版。',
   checklists: '帮我做一张出门清单，先检查门窗，再带上钥匙和包裹。',
   overview: '下午五点吃饭，活动还有六小时结束。体力现在 60，上限 120，每五分钟回一点。',
@@ -293,6 +294,7 @@ export default function PageAssistant({ date, open, page = 'overview', focus, cl
         placeholder={section === 'goals' ? '说说想达成什么，或让我把已有待办按目标整理。'
           : page === 'checklists' && targetId ? '比如：把第一步和第三步勾上，或在末尾加一步。'
           : page === 'music' && targetId ? '帮我把这首歌换成原唱的录音室版。'
+          : page === 'wishes' && targetId ? '比如：给这条愿望加上分类、场景和时长，或改成现在就能抽。'
           : page === 'habits' && targetId ? '把上周一到昨天全部标为完成。' : examples[page]}
         value={value} readOnly={listening || sending} onChange={event => setValue(event.target.value)}
         onKeyDown={event => {

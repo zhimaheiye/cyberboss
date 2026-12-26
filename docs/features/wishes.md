@@ -14,8 +14,10 @@
 
 ## 实现和数据
 
-- 页面在 `web/src/Wishes.jsx`，导航由 `WorkspaceNav.jsx` 与 `App.jsx` 接入。纯文字手动操作，不调用模型或图像服务。
-- `src/desktop/wishes.js` 通过 `app.js`、`server.js` 提供本机工作台接口 `GET /api/wishes` 和 `POST /api/wishes`。每次修改时重新读取版本和当前日期，版本过期时拒绝写入。刷新后再操作。
+- 页面在 `web/src/Wishes.jsx`，导航由 `WorkspaceNav.jsx` 与 `App.jsx` 接入。同时支持手动录入和页内 AI（「让 AI 帮我」及单条愿望 `AskAbout` 入口），按自然语言寄存／修改／删除愿望、设定或结束生活重心，以及抽取／放回／兑现奖励。
+- `src/desktop/wishes.js` 通过 `app.js`、`server.js` 提供本机接口 `GET /api/wishes`、`POST /api/wishes`，并导出 `wishTool` 供 `cb_wishes` 工具复用同一份校验与乐观版本检查；每次写入更新 `pageRevisions.wish`，触发当前页面实时重载。
 - 数据目录的 `wishes.json` 保存重心、愿望、当前抽中项和兑现时间。文件随个人运行数据私下备份。
+
+2026-12-26 接入页内 AI（`让 AI 帮我`、单条愿望 `AskAbout`、`cb_wishes` 工具与 `pageRevisions.wish` 实时刷新）。待下次启动加载，未运行测试、构建或浏览器验收。
 
 2026-12-21 首版实现，待工作台下次启动加载。未运行测试、构建、浏览器验收或服务重启。
