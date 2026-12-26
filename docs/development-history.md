@@ -2,6 +2,10 @@
 
 此文件按阶段记录需求、结果和未完成事项。早期工作由现有 Git、源码、文档与会话补记，不能把补记日期当作每项变更的原始提交时间。真实业务流水、聊天与截图不进入公开历史。
 
+## 2026-12-26 · 修复基础按钮悬停 CSS 特异性覆盖
+
+修正 `a421df2` 中 `button:hover:not(:disabled)` 权重 `(0,2,1)` 反过来覆盖 `.goal-item-title:hover` 等 `(0,2,0)` 浅色／透明按钮规则的问题：在 `web/style.css` 用 `:where(...)` 将基础 `button`、`button:hover:not(:disabled)`、`button:disabled` 权重归零，补充 `.primary:hover:where(:not(:disabled))`，并在 `web/sw.js` 将 `CACHE` 升至 `cyberboss-shell-v15`。未运行测试、构建或浏览器验收。
+
 ## 2026-12-26 · 愿望寄存处接入页内 AI 与 cb_wishes 工具
 
 为[愿望寄存处](features/wishes.md)补齐页头「让 AI 帮我」与每条愿望的 `AskAbout` 入口，将 `wishes` 加入 `page-actions.js` 允许范围，新增 `cb_wishes` 工具（在 `wishes.js` 导出 `wishTool`，支持自然语言部分更新与单条聚焦保护，复用 `Wishes` 校验与版本检查），并接入 `magpie-agent.js`、`desktop-instructions.md` 与 `pageRevisions.wish` 实时重载。未运行测试、语法检查、构建、重启或浏览器验收。

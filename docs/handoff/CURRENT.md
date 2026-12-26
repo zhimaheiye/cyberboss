@@ -4,6 +4,8 @@
 
 ## 当前批次
 
+修复 `a421df2` 引入的 CSS 特异性回归（`web/style.css`、`web/sw.js`）：`button:hover:not(:disabled)` 权重为 `(0,2,1)`，高于 `.goal-item-title:hover` 等 `(0,2,0)` 规则导致悬停仍显示深绿底。已用 `:where(...)` 将基础 `button` / `button:hover:not(:disabled)` / `button:disabled` 权重降为零，显式保留 `.primary:hover` 悬停加深，同步收敛 `.secondary` / `.icon-button` / `.text-button` / `.segmented button` 悬停权重并将 PWA shell 缓存升至 `v15`。CSS 按请求直读磁盘，强制刷新浏览器（`Ctrl+F5`）即可生效。未运行测试、构建或浏览器验收。
+
 为「随手用 → [愿望寄存处](../features/wishes.md)」补齐页内 AI 介入能力：页头恢复「让 AI 帮我」入口，每条愿望行补充单条 `AskAbout` 按钮，新增 `cb_wishes` 工具（`wishTool` 复用 `Wishes` 规则与版本检查，同步接入 `page-actions.js`、`magpie-agent.js`、`desktop-instructions.md`），写入后递增 `pageRevisions.wish` 触发页面实时刷新。支持自然语言寄存／编辑／删除愿望、设定或结束生活重心以及抽取／放回／兑现。待重启工作台后实机验收；未运行测试、构建或浏览器验证。
 
 修复 [AI 额度](../features/ai-quotas.md)中 Codex 订阅误判过期及刷新触发分散问题：当未手填到期日、Codex 已成功返回实时限额窗口且本机 `auth.json` 中的 `chatgpt_subscription_active_until` 早于本次读取时间时，不再判定为 `已到期` 或屏蔽窗口可用性与优先级排序，卡片与设置弹窗会提示本机记录已滞后。同步在首页「今天」、个人资源中心（含总览及顶部「刷新额度」按钮）、工具箱、工具详情，以及 Agent 调用 `cb_toolbox(quotas)` / `cb_resources` 读取前接入按需自动刷新（5 分钟冷却，Agent 最长等待 15 秒，`cb_toolbox` 支持 `refresh: true`）。待刷新或重启工作台后实机验收；未运行测试、构建或浏览器验证。

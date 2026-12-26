@@ -173,9 +173,9 @@ h3 { font-size:16px; font-weight:600; }
 p { line-height:1.8; }
 small { font-size:12px; color:var(--muted); }
 a { color:var(--accent); text-underline-offset:3px; }
-button { display:inline-flex; align-items:center; justify-content:center; gap:7px; border:1px solid transparent; border-radius:9px; padding:9px 14px; background:var(--accent); color:#fff; font-weight:550; line-height:1.4; cursor:pointer; transition:background .15s,border-color .15s,color .15s; }
-button:hover:not(:disabled) { background:var(--hover); }
-button:disabled { cursor:not-allowed; opacity:.45; }
+:where(button) { display:inline-flex; align-items:center; justify-content:center; gap:7px; border:1px solid transparent; border-radius:9px; padding:9px 14px; background:var(--accent); color:#fff; font-weight:550; line-height:1.4; cursor:pointer; transition:background .15s,border-color .15s,color .15s; }
+:where(button:hover:not(:disabled)) { background:var(--hover); }
+:where(button:disabled) { cursor:not-allowed; opacity:.45; }
 button svg { flex-shrink:0; }
 input,select,textarea { width:100%; min-width:0; color:var(--text); background:var(--surface); border:1px solid #d9e0db; border-radius:9px; padding:10px 12px; line-height:1.5; }
 input::placeholder,textarea::placeholder { color:#747f79; }
@@ -188,11 +188,12 @@ summary { cursor:pointer; color:var(--muted); font-size:13px; padding:7px 0; tra
 summary:hover { color:var(--text); }
 .secondary { background:#fff; border-color:var(--line); color:var(--text); }
 a.secondary { display:inline-flex; align-items:center; justify-content:center; gap:7px; border:1px solid var(--line); border-radius:9px; padding:9px 14px; font-weight:550; line-height:1.4; text-decoration:none; transition:background .15s,border-color .15s,color .15s; }
-.secondary:hover:not(:disabled) { background:#f2f5f3; border-color:#cbd6cf; }
+.secondary:hover:where(:not(:disabled)) { background:#f2f5f3; border-color:#cbd6cf; }
 .primary { background:var(--accent); color:#fff; }
+.primary:hover:where(:not(:disabled)) { background:var(--hover); }
 .icon-button,.text-button { background:transparent; color:var(--muted); padding:7px; border-radius:7px; }
 .icon-button { width:33px; height:33px; flex-shrink:0; }
-.icon-button:hover:not(:disabled),.text-button:hover:not(:disabled) { background:var(--soft); color:var(--accent); }
+.icon-button:hover:where(:not(:disabled)),.text-button:hover:where(:not(:disabled)) { background:var(--soft); color:var(--accent); }
 .muted,.hint { color:var(--muted); font-size:13px; }
 .hint { padding:12px 14px; background:var(--canvas); border-radius:9px; overflow-wrap:anywhere; }
 .eyebrow { color:var(--muted); font-size:11px; font-weight:550; letter-spacing:1px; margin-bottom:7px; }
@@ -303,7 +304,7 @@ dialog.workspace-drawer { inset:0 auto 0 0; margin:0; padding:0; width:min(264px
 .search-input:focus-within { outline:2px solid #8bb29c; }
 .segmented { display:inline-flex; gap:3px; background:#eaf0ec; padding:3px; border-radius:9px; }
 .segmented button { background:transparent; color:var(--muted); padding:7px 14px; font-size:12px; border-radius:7px; }
-.segmented button:hover:not(:disabled) { background:#ffffff8c; color:var(--text); }
+.segmented button:hover:where(:not(:disabled)) { background:#ffffff8c; color:var(--text); }
 .segmented button.selected,.segmented button.selected:hover { background:#fff; color:var(--text); box-shadow:0 1px 4px #24352a0d; }
 .quick-create { display:flex; gap:12px; flex-wrap:wrap; padding:15px; background:var(--surface); border:1px solid var(--line); border-radius:12px; margin-bottom:22px; }
 .quick-create fieldset { display:grid; flex:1; gap:12px; }
