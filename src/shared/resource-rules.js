@@ -92,12 +92,13 @@ function timeRules(input={}) {
   if(input.graceMinutes!=null)out.graceMinutes=number(input.graceMinutes,'宽限期',{integer:true,max:525600});
   return out;
 }
-const poolModes=['fixed','balance','percent','unlimited','reset','refill','rolling'];
+const poolModes=['fixed','balance','percent','unlimited','reset','refill','rolling','status'];
 function poolRule(v) {
   fields(v,['id','label','unit','mode','total','group','anchorAt','interval','amount'],'数量规则');
   const id=text(v.id,'额度编号',80),label=text(v.label,'额度名称'),unit=text(v.unit||'','单位',40);
   if(!/^[\w-]+$/.test(id)||!label||!poolModes.includes(v.mode))throw new Error('额度编号、名称或模式无效');
-  const out={id,label,unit,mode:v.mode,group:text(v.group||id,'替代组',80)};
+  const out={id,label,unit:['unlimited','status'].includes(v.mode)?'':unit,mode:v.mode,group:text(v.group||id,'替代组',80)};
+  if(v.mode==='status'||v.mode==='unlimited')return out;
   if(v.mode==='percent')out.total=100;
   else if(v.total!=null)out.total=number(v.total,'额度总量',{min:Number.EPSILON});
   if(['reset','rolling','refill'].includes(v.mode)&&out.total==null)throw new Error('此恢复方式需要总量或上限');
@@ -114,6 +115,14 @@ function poolState(pool, events, now, offset) {
   const spends=observations.filter(e=>e.type==='spend');
   let value=last?.value??null, next=null, known=last!=null;
   if(pool.mode==='unlimited')return {...pool,remaining:null,known:true,unlimited:true,nextAt:null};
+  if(pool.mode==='status'){
+    const lastStatus=observations.findLast(e=>e.type==='status');
+    if(!lastStatus)return {...pool,remaining:null,known:false,status:'unknown',available:null,nextAt:null,observedAt:null,recoverAt:null,recovered:false,derived:false};
+    if(lastStatus.status==='available')return {...pool,remaining:null,known:true,status:'available',available:true,nextAt:null,observedAt:lastStatus.at,recoverAt:null,recovered:false,derived:false};
+    const recoverMs=lastStatus.recoverAt?Date.parse(lastStatus.recoverAt):NaN;
+    if(Number.isFinite(recoverMs)&&recoverMs<=now)return {...pool,remaining:null,known:true,status:'available',available:true,nextAt:null,observedAt:lastStatus.at,recoverAt:lastStatus.recoverAt,recovered:true,derived:true};
+    return {...pool,remaining:null,known:true,status:'unavailable',available:false,nextAt:Number.isFinite(recoverMs)?iso(recoverMs):null,observedAt:lastStatus.at,recoverAt:Number.isFinite(recoverMs)?iso(recoverMs):null,recovered:false,derived:false};
+  }
   if(pool.mode==='rolling') {
     // A rolling limit is exact only after explicit zero-usage baseline. Do
     // not fabricate unobserved usage from absence of log entries.
@@ -189,10 +198,12 @@ function evaluate(record,now=Date.now()){
   }
   if(t.checkAt){const when=Date.parse(t.checkAt);if(when<=now)notice.push('已到状态检查时间');else nextEvent(when,'状态检查');}
   const pools=(record.pools||[]).map(p=>poolState(p,events,now,offset));
+  const poolUsable=p=>p.mode==='status'?(p.known&&p.available===true):(p.known&&(p.unlimited||p.remaining>0));
+  const poolExhausted=p=>p.mode==='status'?(p.known&&p.available===false):(p.known&&!p.unlimited&&p.remaining<=0);
   const groups=new Map();
-  for(const p of pools){if(!groups.has(p.group))groups.set(p.group,[]);groups.get(p.group).push(p);nextEvent(Date.parse(p.nextAt),'额度变化 · '+p.label);}
-  if(availability==='available'&&[...groups.values()].some(g=>g.every(p=>p.known&&!p.unlimited&&p.remaining<=0)))availability='exhausted';
-  else if(availability==='available'&&[...groups.values()].some(g=>!g.some(p=>p.known&&(p.unlimited||p.remaining>0))))availability='unknown';
+  for(const p of pools){if(!groups.has(p.group))groups.set(p.group,[]);groups.get(p.group).push(p);nextEvent(Date.parse(p.nextAt),(p.mode==='status'?'额度恢复 · ':'额度变化 · ')+p.label);}
+  if(availability==='available'&&[...groups.values()].some(g=>g.every(poolExhausted)))availability='exhausted';
+  else if(availability==='available'&&[...groups.values()].some(g=>!g.some(poolUsable)))availability='unknown';
   deadlines.sort((a,b)=>a.at.localeCompare(b.at));
   return {availability,startsAt:iso(start),expiresAt:iso(end),next:deadlines[0]||null,deadlines,notice,pools,claimOpen:!!claim?.active,useOpen:!!use?.active};
 }

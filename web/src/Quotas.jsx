@@ -1,5 +1,5 @@
 import React, {useEffect, useState} from 'react';
-import {Gauge, LoaderCircle, Plus, RefreshCw, Settings2, X} from 'lucide-react';
+import {Gauge, LoaderCircle, LogIn, Plus, RefreshCw, Settings2, Trash2, X} from 'lucide-react';
 import {api, Button, Dialog, Field, Form, fmt, useWorkbench} from './shared';
 
 const percent = n => n > 0 && n < .1 ? '<0.1%' : Number(n.toFixed(1)) + '%';
@@ -63,8 +63,8 @@ export function QuotaPicker({selected,change}) {
   </div>;
 }
 
-function Editor({card,version,keySource,update,close}) {
-  const manual = card.source==='manual', deepseek = card.source==='deepseek';
+function Editor({card,version,keySource,update,close,onConnect,onRemove}) {
+  const manual = card.source==='manual', deepseek = card.source==='deepseek', ag = card.source==='antigravity';
   const [windows,setWindows] = useState(()=>card.windows?.map(w=>({...w,remaining:w.count ?? w.remaining,reset:timeInput(w.resetAt)})) || [{...blank(),label:'可用额度'}]);
   const change = (i,k,v)=>setWindows(old=>old.map((w,j)=>i===j?{...w,[k]:v}:w));
   async function save(fields) {
@@ -74,12 +74,15 @@ function Editor({card,version,keySource,update,close}) {
     close();
     if (deepseek) await update({action:'refresh',source:'deepseek'});
   }
-  const remove = manual && card.id && <Button className="text-button" onClick={async()=>{
-    if (!window.confirm('删除这项手动额度？')) return;
-    await update({action:'remove',id:card.id,version}); close();
-  }}>删除条目</Button>;
+  const remove = (manual || ag) && card.id && <Button className="text-button" onClick={async()=>{
+    await onRemove(card); close();
+  }}>删除{ag?'账号':'条目'}</Button>;
   return <Dialog title={card.name || '新建手动额度'} onClose={close}>
     <Form onSave={save} footer={remove}>
+      {ag && <div className="actions">
+        <Button onClick={async()=>{await onConnect(); close();}}><LogIn size={15}/>重新授权</Button>
+        <Button onClick={async()=>{await update({action:'antigravityToggle',id:card.id,enabled:card.enabled===false}); close();}}>{card.enabled===false?'启用账号':'停用账号'}</Button>
+      </div>}
       <Field label={manual?'服务或账号名称':'显示别名'} name="name" defaultValue={card.alias || ''} required={manual} maxLength={100} placeholder={manual?'例如 设计助手 · 个人账号':'留空使用来源名称'}/>
       {deepseek && <>
         <Field label="DeepSeek 官方 API 密钥" name="key" type="password" autoComplete="new-password" maxLength={4096}
@@ -152,10 +155,26 @@ export function ToolQuotas({ids}) {
 }
 
 export function QuotaTabs({open,change,quotas}) {
+  const {toast} = useWorkbench();
   const {data,error,update} = quotas;
   const [editing,setEditing] = useState(null);
   const first = !error && data?.cards.find(c=>c.deadline);
   const refreshing = data?.refreshing || [];
+  async function connectAntigravity() {
+    try {
+      await update({action:'antigravityConnect'});
+      toast('已打开浏览器，请完成 Google 授权');
+    } catch (e) { toast(e.message,true); }
+  }
+  async function removeCard(c) {
+    const isAg = c.source === 'antigravity';
+    if (!window.confirm(isAg ? `移除账号「${c.name}」？` : `删除手动额度「${c.name}」？`)) return;
+    try {
+      if (isAg) await update({action:'antigravityRemove',id:c.id});
+      else await update({action:'remove',id:c.id,version:data.version});
+      toast(isAg ? '已移除账号' : '已删除条目');
+    } catch (e) { toast(e.message,true); }
+  }
   return <>
     <div className="quota-line quota-nav">
       <div className="quota-tabs">
@@ -165,6 +184,7 @@ export function QuotaTabs({open,change,quotas}) {
       {first && <Button className="text-button quota-pick" onClick={()=>change(true)}>优先用 {first.name} · {first.deadline.window && first.deadline.window+' 窗口 '}{countdown(first.deadline.at)}{first.deadline.reason}</Button>}
       {open && <div className="actions">
         <Button disabled={!!refreshing.length} onClick={()=>update({action:'refresh'})}>{refreshing.length ? <><LoaderCircle size={15} className="spin"/>正在刷新 {refreshing.length} 项</> : <><RefreshCw size={15}/>刷新全部</>}</Button>
+        <Button onClick={connectAntigravity}><LogIn size={15}/>连接 Antigravity</Button>
         <Button className="primary" disabled={!data} onClick={()=>setEditing({source:'manual',version:data.version})}><Plus size={15}/>手动添加</Button>
       </div>}
     </div>
@@ -179,19 +199,24 @@ export function QuotaTabs({open,change,quotas}) {
             <div className="actions">
               {c.source!=='manual' && <Button disabled={refreshing.includes(c.source)} className="icon-button" title="刷新同一来源的所有账号" aria-label={'刷新 '+c.name} onClick={()=>update({action:'refresh',source:c.source})}><RefreshCw size={15} className={refreshing.includes(c.source)?'spin':''}/></Button>}
               <Button className="icon-button" title="额度设置" aria-label={'设置 '+c.name} onClick={()=>setEditing({...c,version:data.version})}><Settings2 size={16}/></Button>
+              {(c.source==='manual' || c.source==='antigravity') && <Button className="icon-button" title={c.source==='antigravity'?'删除账号':'删除条目'} aria-label={'删除 '+c.name} onClick={()=>removeCard(c)}><Trash2 size={15}/></Button>}
             </div>
           </div>
           <small>{[({codex:'Codex',deepseek:'DeepSeek',antigravity:'Antigravity',gemini:'Gemini 网页',manual:'手动',custom:'Quota Deck · 手动'})[c.source],c.plan].filter(Boolean).join(' · ')}</small>
           <Reading card={c}/>
           {c.source==='deepseek' && !data.keySource && <Button onClick={()=>setEditing({...c,version:data.version})}>配置密钥</Button>}
+          {c.source==='antigravity' && c.status && c.enabled!==false && <Button onClick={connectAntigravity}><LogIn size={15}/>重新授权</Button>}
         </article>)}
         {data?.notices.map(n=><article className="quota-card" key={n.source} data-source={n.source}>
           <strong>{n.source==='antigravity'?'Antigravity · 多账号':'Quota Deck · 手动'}</strong>
           <p>{n.message}</p>
-          <Button onClick={()=>update({action:'refresh',source:n.source})}>重新读取</Button>
+          <div className="actions">
+            {n.source==='antigravity' && <Button className="primary" onClick={connectAntigravity}><LogIn size={15}/>连接 Antigravity 账号</Button>}
+            <Button onClick={()=>update({action:'refresh',source:n.source})}>重新读取</Button>
+          </div>
         </article>)}
       </div>
-      {editing && <Editor card={editing} version={editing.version} update={update} keySource={data.keySource} close={()=>setEditing(null)}/>}
+      {editing && <Editor card={editing} version={editing.version} update={update} keySource={data.keySource} onConnect={connectAntigravity} onRemove={removeCard} close={()=>setEditing(null)}/>}
     </>}
   </>;
 }

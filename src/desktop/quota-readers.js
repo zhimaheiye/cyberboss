@@ -5,6 +5,7 @@ const crypto = require('node:crypto');
 const {execFile} = require('node:child_process');
 const {promisify} = require('node:util');
 const {CodexRpcClient} = require('../adapters/runtime/codex/rpc-client');
+const antigravityOAuth = require('./antigravity-oauth');
 
 const hash = text => crypto.createHash('sha256').update(text).digest('hex').slice(0, 24);
 const clean = value => typeof value === 'string' ? value.trim().slice(0, 140) : '';
@@ -111,4 +112,11 @@ async function deck(source) {
       cached:!!row.cached, observedAt:timestamp(row.observed), windows};
   });
 }
-module.exports = {codex,deepseek,deck,protectKey};
+module.exports = {
+  codex,
+  deepseek,
+  deck,
+  protectKey,
+  antigravity: dir => antigravityOAuth.readAccounts(dir),
+  antigravityOAuth,
+};

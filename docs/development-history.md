@@ -2,6 +2,10 @@
 
 此文件按阶段记录需求、结果和未完成事项。早期工作由现有 Git、源码、文档与会话补记，不能把补记日期当作每项变更的原始提交时间。真实业务流水、聊天与截图不进入公开历史。
 
+## 2026-12-26 · 状态型额度池与 Antigravity 原生额度迁移
+
+为[个人资源中心](features/resources.md)新增 `status` 额度池模式（可用／暂不可用 + 可选 `recoverAt`，无进度条），支持卡片内一键更新状态与到期自动恢复判断，并同步支持 `cb_resources` 事实记录。将 [AI 额度](features/ai-quotas.md)的 Antigravity OAuth 登录、Windows DPAPI 凭据存储、系统代理探测及 Cloud Code 额度读取迁入 `src/desktop/antigravity-oauth.js`（客户端信息通过环境变量或本机 DPAPI 文件读取，不含硬编码密钥），支持旧版 Quota Deck 账号自动迁移，并在额度卡片直接提供删除与重新授权按钮。已本机实测迁移旧版账号、清理停用账号并定位授权过期提示（`invalid_grant`）；未运行项目测试、构建、重启或浏览器验收。
+
 ## 2026-12-26 · 修复基础按钮悬停 CSS 特异性覆盖
 
 修正 `a421df2` 中 `button:hover:not(:disabled)` 权重 `(0,2,1)` 反过来覆盖 `.goal-item-title:hover` 等 `(0,2,0)` 浅色／透明按钮规则的问题：在 `web/style.css` 用 `:where(...)` 将基础 `button`、`button:hover:not(:disabled)`、`button:disabled` 权重归零，补充 `.primary:hover:where(:not(:disabled))`，并在 `web/sw.js` 将 `CACHE` 升至 `cyberboss-shell-v15`。未运行测试、构建或浏览器验收。

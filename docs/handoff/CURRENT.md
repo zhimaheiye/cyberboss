@@ -4,6 +4,8 @@
 
 ## 当前批次
 
+为[个人资源中心](../features/resources.md)新增通用 `status`（状态型：现在可用／暂不可用，可选预计恢复时间，无进度条）额度池模式，支持卡片与详情页一键「更新状态」，并将多权益订阅（自动额度 + 不限量 + 状态型/重置池）收拢展示。同时将 [AI 额度](../features/ai-quotas.md)的 Antigravity 能力原生迁入 CyberBoss（`src/desktop/antigravity-oauth.js`）：支持 Google OAuth PKCE 登录、Windows DPAPI 账号及客户端配置存储、旧版 Quota Deck 账号一次性自动迁移、Windows 系统代理探测、明确中文错误提示，以及在额度卡片上直接「删除账号／条目」和「重新授权」。OAuth 客户端密钥不写入公开源码。待重启工作台后实机验收；未运行测试、构建或浏览器验证。
+
 修复 `a421df2` 引入的 CSS 特异性回归（`web/style.css`、`web/sw.js`）：`button:hover:not(:disabled)` 权重为 `(0,2,1)`，高于 `.goal-item-title:hover` 等 `(0,2,0)` 规则导致悬停仍显示深绿底。已用 `:where(...)` 将基础 `button` / `button:hover:not(:disabled)` / `button:disabled` 权重降为零，显式保留 `.primary:hover` 悬停加深，同步收敛 `.secondary` / `.icon-button` / `.text-button` / `.segmented button` 悬停权重并将 PWA shell 缓存升至 `v15`。CSS 按请求直读磁盘，强制刷新浏览器（`Ctrl+F5`）即可生效。未运行测试、构建或浏览器验收。
 
 为「随手用 → [愿望寄存处](../features/wishes.md)」补齐页内 AI 介入能力：页头恢复「让 AI 帮我」入口，每条愿望行补充单条 `AskAbout` 按钮，新增 `cb_wishes` 工具（`wishTool` 复用 `Wishes` 规则与版本检查，同步接入 `page-actions.js`、`magpie-agent.js`、`desktop-instructions.md`），写入后递增 `pageRevisions.wish` 触发页面实时刷新。支持自然语言寄存／编辑／删除愿望、设定或结束生活重心以及抽取／放回／兑现。待重启工作台后实机验收；未运行测试、构建或浏览器验证。

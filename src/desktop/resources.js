@@ -6,12 +6,12 @@ const rules=require('../shared/resource-rules');
 const {date,number,text,fields,timeRules,poolRule,evaluate}=rules;
 
 const kinds=['resource','subscription','account'];
-const evidenceTypes=['acquired','activated','firstUse','renewed','reading','spend','pause','resume','revoke','restore','checked'];
+const evidenceTypes=['acquired','activated','firstUse','renewed','reading','spend','status','pause','resume','revoke','restore','checked'];
 const capabilities={
   version:1,
   entity:{kind:kinds,title:'required string',description:'optional text',provider:'optional text',tags:'string[]',attributes:'string values by field name',billing:'optional {amount,currency}; only recorded cost, no payment',relatedIds:'existing resource/subscription/account IDs',toolIds:'existing toolbox IDs',quotaIds:'existing quota card IDs (identity bound at save)',archived:'boolean'},
   time:{offsetMinutes:'default 480; fixed UTC offset, for recurring windows and calendar arithmetic',startAt:'ISO timestamp with timezone',expiresAt:'ISO timestamp with timezone',duration:{anchor:['acquired','activated','firstUse','startAt'],count:'positive integer',unit:['minute','hour','day','week','month','year']},claimWindow:{startDay:'0 Sunday to 6 Saturday',startTime:'HH:mm',endDay:'0-6',endTime:'HH:mm'},useWindow:'same structure as claimWindow',requireClaim:'boolean: a claim is a real acquired observation, never automatic',renewAt:'ISO timestamp',renewEvery:{count:'positive integer',unit:['minute','hour','day','week','month','year']},checkAt:'ISO timestamp',graceMinutes:'nonnegative integer'},
-  quantity:{pools:'array; zero or more',pool:{id:'stable unique ASCII key',label:'string',unit:'string',mode:rules.poolModes,total:'optional or required for reset/refill/rolling; percent fixed at 100',group:'same group = alternatives, different groups = all must be usable; omit for independent',anchorAt:'reset anchor ISO',interval:'positive {count,unit}',amount:'refill quantity per interval'},observations:'reading calibrates a pool; spend records actual consumption (rolling requires reading=total to establish baseline)'},
+  quantity:{pools:'array; zero or more',pool:{id:'stable unique ASCII key',label:'string',unit:'string',mode:rules.poolModes,total:'optional or required for reset/refill/rolling; percent fixed at 100',group:'same group = alternatives, different groups = all must be usable; omit for independent',anchorAt:'reset anchor ISO',interval:'positive {count,unit}',amount:'refill quantity per interval'},observations:'reading calibrates a pool; spend records actual consumption (rolling requires reading=total to establish baseline); status records available/unavailable for mode:status pools with optional recoverAt ISO timestamp'},
   view:{title:'string',kind:kinds,query:'text filter',status:'derived availability',expiresWithinDays:'number',minPercent:'number 0-100',unusedDays:'minimum days since known use',sort:['expiry','remaining','title','updated']},
   usage:'Call schema, then list/get. Save only the fields being changed plus the current version. Omit unknown dimensions; record facts using observe and a stable requestId, not invented observations. Manual facts and external quota snapshots are separate. This tool does not pay, claim, activate, use credentials or change model routing.'
 };
@@ -127,7 +127,7 @@ class Resources{
   }
   observe(args,actor){
     const data=this.load(),item=this.get(data,args.id);
-    const input=fields(args.event,['type','at','poolId','value','note','source','requestId','amount','currency'],'事实记录');
+    const input=fields(args.event,['type','at','poolId','value','status','recoverAt','note','source','requestId','amount','currency'],'事实记录');
     if(input.requestId&&item.events.some(e=>e.requestId===input.requestId))return this.decorate(item);
     this.check(item,args.version);
     if(!evidenceTypes.includes(input.type))throw new Error('事实类型无效');
@@ -136,11 +136,19 @@ class Resources{
     const event={id:randomUUID(),type:input.type,at,recordedAt:new Date().toISOString(),source:text(input.source||actor,'依据',200),note:text(input.note||'','说明',2000),requestId:input.requestId||null};
     if(['reading','spend'].includes(event.type)){
       const pool=item.pools.find(p=>p.id===input.poolId);
-      if(!pool||pool.mode==='unlimited')throw new Error('此额度池不支持数量记录');
+      if(!pool||['unlimited','status'].includes(pool.mode))throw new Error('此额度池不支持数量记录');
       event.poolId=pool.id;
       event.value=number(input.value,'数量',{min:event.type==='spend'?Number.EPSILON:0,max:event.type==='reading'?pool.total??1e15:1e15});
       if(event.type==='spend'&&item.archived)throw new Error('已归档资源不可记新使用');
       if(event.type==='reading'&&pool.mode==='rolling'&&event.value!==pool.total)throw new Error('滚动额度请在确认窗口内无消耗时登记满额基线，之后记录实际用量');
+    }
+    if(event.type==='status'){
+      const pool=item.pools.find(p=>p.id===input.poolId);
+      if(!pool||pool.mode!=='status')throw new Error('此额度池不支持可用状态记录');
+      if(!['available','unavailable'].includes(input.status))throw new Error('请选择可用或暂不可用状态');
+      event.poolId=pool.id;
+      event.status=input.status;
+      if(event.status==='unavailable'&&input.recoverAt!=null&&input.recoverAt!=='')event.recoverAt=date(input.recoverAt,'预计恢复时间');
     }
     if(input.amount!==undefined||input.currency!==undefined){
       if(!['acquired','renewed'].includes(event.type))throw new Error('仅领取或续费可以登记实际费用');

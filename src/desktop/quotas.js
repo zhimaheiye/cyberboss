@@ -12,7 +12,7 @@ const sources = {
 const failure = {
   codex:'未取得额度，请确认本机 Codex 已用 ChatGPT 登录',
   deepseek:'余额查询失败，请检查官方 API 密钥和网络',
-  antigravity:'读取失败，请在 Quota Deck 检查账号授权，稍后重试',
+  antigravity:'Antigravity 额度读取失败，请检查账号授权或网络连接',
   gemini:'请在装有 Quota Deck 扩展的浏览器中打开 Gemini 并刷新页面',
   custom:'无法读取 Quota Deck 手动条目'
 };
@@ -84,6 +84,7 @@ function describe(source, row, settings, error, now) {
 
 class Quotas {
   constructor(dir, config, changed) {
+    this.dir = dir;
     this.file = path.join(dir,'quotas.json');
     this.config = config;
     this.changed = changed;
@@ -111,7 +112,7 @@ class Quotas {
       const {rows=[], error, checkedAt} = state.readings[source] || {};
       if (multiple.has(source) && !rows.length) {
         if (source === 'antigravity' || error) notices.push({source, message:error || (checkedAt
-          ? '请在 Quota Deck 中连接 Antigravity 账号' : '刷新后显示已授权的 Antigravity 账号')});
+          ? '点击「连接 Antigravity 账号」完成 Google 授权后即可获取额度' : '刷新后显示已授权的 Antigravity 账号')});
         continue;
       }
       for (const row of rows.length ? rows : [{id:source}]) {
@@ -123,7 +124,8 @@ class Quotas {
     const order = card => card.deadline ? Date.parse(card.deadline.at) : card.status ? Infinity : Number.MAX_SAFE_INTEGER;
     cards.sort((a,b)=>order(a)-order(b));
     return {cards, notices, version:state.version, keySource, revision:this.revision,
-      refreshing:[...this.pending.keys()]};
+      refreshing:[...this.pending.keys()],
+      antigravityConnecting:readers.antigravityOAuth.isConnecting()};
   }
   summary() {
     return this.view().cards.map(({id,source,alias,windows,balances,observedAt,status,deadline,expiresAt}) =>
@@ -162,7 +164,8 @@ class Quotas {
     let rows, error;
     try {
       rows = await (source === 'codex' ? readers.codex(this.config) : source === 'deepseek'
-        ? readers.deepseek(keyBlob) : readers.deck(source));
+        ? readers.deepseek(keyBlob) : source === 'antigravity'
+          ? readers.antigravity(this.dir) : readers.deck(source));
     } catch { error = failure[source]; }
     const state = this.load(), old = state.readings[source]?.rows || [];
     if (source === 'deepseek' && keyBlob !== state.keyBlob) return;
@@ -175,7 +178,7 @@ class Quotas {
     rows = error ? old : rows.map(row => {
       if(source==='deepseek'&&state.keyBlob&&state.keyIdentity)row={...row,identity:state.keyIdentity};
       if (row.enabled === false || row.observedAt && (row.windows?.length || row.balances?.length)) return row;
-      return {...(old.find(r=>r.id===row.id) || row), enabled:true, issue:failure[source]};
+      return {...(old.find(r=>r.id===row.id) || row), enabled:true, issue:row.issue || failure[source]};
     });
     state.readings[source] = {rows,error,checkedAt};
     this.write(state);
@@ -184,6 +187,31 @@ class Quotas {
     if (input.action === 'refresh') {
       const selected = input.source ? [input.source] : Object.keys(sources);
       await Promise.all(selected.map(source=>this.refresh(source,input.onlyDue === true)));
+      return this.view();
+    }
+    if (input.action === 'antigravityConnect') {
+      const {authUrl} = await readers.antigravityOAuth.startConnect(this.dir, () => this.refresh('antigravity', false));
+      this.revision++;
+      this.changed();
+      return {...this.view(), authUrl};
+    }
+    if (input.action === 'antigravityToggle') {
+      await readers.antigravityOAuth.setAccountEnabled(this.dir, input.id, input.enabled === true);
+      await this.refresh('antigravity', false);
+      return this.view();
+    }
+    if (input.action === 'antigravityRemove') {
+      const id = text(input.id || '', 120);
+      if (tools.resources?.load().items.some(r=>r.quotaBindings?.some(q=>q.id===id))) throw new Error('请先解除资源中心对这项额度的引用（含已归档资源）');
+      if (tools.load().tools.some(t=>t.quotaIds?.includes(id))) throw new Error('请先解除工具对这项额度的引用（含已归档工具）');
+      await readers.antigravityOAuth.removeAccount(this.dir, id);
+      const state = this.load();
+      delete state.settings[id];
+      if (state.readings.antigravity?.rows) {
+        state.readings.antigravity.rows = state.readings.antigravity.rows.filter(r=>r.id!==id);
+      }
+      state.version++;
+      this.write(state);
       return this.view();
     }
     if (!['save','remove'].includes(input.action)) throw new Error('未知额度操作');
