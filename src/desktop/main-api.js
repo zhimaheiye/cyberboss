@@ -29,8 +29,9 @@ class MainApi {
     const mode = input.mode === undefined ? old.mode : String(input.mode).trim();
     const endpoint = input.endpoint === undefined ? old.endpoint
       : String(input.endpoint).trim() ? normalizeEndpoint(input.endpoint) : '';
+    const typedKey = typeof input.apiKey === 'string' ? input.apiKey.trim() : '';
     return { ...old, mode, endpoint,
-      apiKey: input.clearKey ? '' : input.apiKey ? String(input.apiKey).trim() : endpoint === old.endpoint ? old.apiKey : '' };
+      apiKey: typedKey || (input.clearKey ? '' : endpoint === old.endpoint ? old.apiKey : '') };
   }
   save(input) {
     const old = this.config();

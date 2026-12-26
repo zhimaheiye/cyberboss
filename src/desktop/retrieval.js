@@ -56,7 +56,7 @@ class Retrieval {
       if (!['http:', 'https:'].includes(u.protocol) || u.username || u.password || u.search || u.hash) throw new Error('请填写不含账户、查询参数或片段的 HTTP(S) 向量接口地址');
     }
     const c = { ...defaults(), enabled: input.enabled === true, endpoint,
-      model: String(input.model || '').trim().slice(0, 200), apiKey: input.clearKey ? '' : input.apiKey ? String(input.apiKey).trim() : endpoint === previous.endpoint ? previous.apiKey : '',
+      model: String(input.model || '').trim().slice(0, 200), apiKey: String(input.apiKey || '').trim() || (input.clearKey ? '' : endpoint === previous.endpoint ? previous.apiKey : ''),
       dimensions: input.dimensions ? Number(input.dimensions) : null, chunkSize: Number(input.chunkSize || 1600), batchSize: Number(input.batchSize || 8),
       autoIndex: input.autoIndex === true, sources: Array.isArray(input.sources) ? [...new Set(input.sources.filter(s => SOURCES.includes(s)))] : previous.sources };
     if (c.enabled && (!c.endpoint || !c.model || !c.sources.length)) throw new Error('启用向量检索需要接口、模型和至少一个来源');

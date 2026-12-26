@@ -19,13 +19,13 @@ export default function MainApiSettings() {
       setC(next); setModels(next.models); setSecret(''); setClearKey(false); await refresh();
       toast('主 API 已切换到 API Key 接口，下次执行生效');
     }}>
-      <Field label="接口地址" hint="例如 https://api.openai.com/v1、https://api.deepseek.com/v1 或 http://127.0.0.1:11434/v1">
+      <Field label="接口地址" hint="例如 https://api.openai.com/v1、https://openrouter.ai/api/v1、https://api.deepseek.com/v1 或 http://127.0.0.1:11434/v1">
         <input type="url" value={c.endpoint} placeholder="https://api.example.com/v1" onChange={e => { set('endpoint', e.target.value); setModels([]); }} required />
       </Field>
-      <Field label={c.hasKey ? 'API Key（已保存，留空保留）' : 'API Key（本机服务无需鉴权时留空）'}>
-        <input type="password" autoComplete="new-password" value={secret} onChange={e => setSecret(e.target.value)} />
+      <Field label={c.hasKey ? 'API Key（已保存，留空保留）' : 'API Key（本机服务无需鉴权时留空）'} hint={c.hasKey ? '更换密钥直接输入新值即可覆盖，无需勾选「清除密钥」；更换接口地址时需重新填写。' : undefined}>
+        <input type="password" autoComplete="new-password" value={secret} onChange={e => { const v = e.target.value; setSecret(v); if (v) setClearKey(false); }} />
       </Field>
-      {c.hasKey && <label className="check"><input type="checkbox" checked={clearKey} onChange={e => setClearKey(e.target.checked)} />清除密钥</label>}
+      {c.hasKey && <label className="check"><input type="checkbox" checked={clearKey} onChange={e => { const checked = e.target.checked; setClearKey(checked); if (checked) setSecret(''); }} />清除密钥</label>}
       <div className="actions"><Button onClick={async () => {
         const result = await api('main-api', { action: 'models', endpoint: c.endpoint, apiKey: secret, clearKey });
         setModels(result.models); toast(`已拉取 ${result.models.length} 个模型`);

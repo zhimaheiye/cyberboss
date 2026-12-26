@@ -2,6 +2,10 @@
 
 此文件按阶段记录需求、结果和未完成事项。早期工作由现有 Git、源码、文档与会话补记，不能把补记日期当作每项变更的原始提交时间。真实业务流水、聊天与截图不进入公开历史。
 
+## 2026-12-26 · 修复 OpenRouter 路径归一化与清除密钥陷阱
+
+在 `src/desktop/openai-client.js` 中对 `openrouter.ai` 的根路径、`/v1`、`/api` 自动归一化为 `/api/v1`，并为 HTTP 404 非 JSON 响应补充接口路径提示；同步修正 `main-api.js`、`magpie.js`、`retrieval.js` 中 `clearKey` 覆盖新输入密钥的顺序，在 `MainApiSettings.jsx` 与 `MagpieSettings.jsx` 中使新密钥输入与「清除密钥」互斥并补充示例与说明。本机直连验证 `https://openrouter.ai/api/v1/models` 返回 200（491 个模型）；未运行测试、构建、重启或浏览器验收。
+
 ## 2026-12-26 · 修复主 API 切回 Codex 订阅入口与保存行为
 
 修正 `设置 → 主 API 与唤醒`（`web/src/Settings.jsx`、`web/src/MainApiSettings.jsx`、`web/views.css`）中提示文案提到「切回 Codex 订阅」但当前视图找不到按钮、且点「保存设置」未切换 `main-api` 的问题。现于提示条内直接提供「立即切回 Codex 订阅」按钮，下方主按钮同步为「保存并切回 Codex 订阅」，并明确区分工作节奏保存与 API 接口切换按钮。未运行测试、构建、重启或浏览器验收。

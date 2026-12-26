@@ -14,7 +14,8 @@ class Magpie {
   view() { const { apiKey, ...config } = this.config(); return { ...config, hasKey: !!apiKey, models: config.endpoint === this.catalogEndpoint ? this.catalog : [] }; }
   draft(input = {}) {
     const old = this.config(), base = endpoint(input.endpoint ?? old.endpoint);
-    return { ...old, endpoint: base, apiKey: input.clearKey ? '' : input.apiKey ? String(input.apiKey).trim() : base === old.endpoint ? old.apiKey : '' };
+    const typedKey = typeof input.apiKey === 'string' ? input.apiKey.trim() : '';
+    return { ...old, endpoint: base, apiKey: typedKey || (input.clearKey ? '' : base === old.endpoint ? old.apiKey : '') };
   }
   save(input) {
     const old = this.config();

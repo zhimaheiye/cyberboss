@@ -23,8 +23,8 @@ export default function MagpieSettings() {
     }}>
       <label className="switch-row"><span><strong>启用 Magpie</strong><small>允许选定事项及主 Agent 的文本委派使用该接口</small></span><input type="checkbox" role="switch" checked={c.enabled} onChange={e=>set('enabled',e.target.checked)}/></label>
       <Field label="Magpie 服务地址"><input type="url" value={c.endpoint} onChange={e=>{set('endpoint',e.target.value);setModels([]);}} required/></Field>
-      <Field label={c.hasKey?'API Key（已保存，留空保留）':'API Key（本机服务无需鉴权时留空）'}><input type="password" autoComplete="new-password" value={secret} onChange={e=>setSecret(e.target.value)}/></Field>
-      {c.hasKey&&<label className="check"><input type="checkbox" checked={clearKey} onChange={e=>setClearKey(e.target.checked)}/>清除密钥</label>}
+      <Field label={c.hasKey?'API Key（已保存，留空保留）':'API Key（本机服务无需鉴权时留空）'} hint={c.hasKey?'更换密钥直接输入新值即可覆盖，无需勾选「清除密钥」；更换接口地址时需重新填写。':undefined}><input type="password" autoComplete="new-password" value={secret} onChange={e=>{const v=e.target.value;setSecret(v);if(v)setClearKey(false);}}/></Field>
+      {c.hasKey&&<label className="check"><input type="checkbox" checked={clearKey} onChange={e=>{const checked=e.target.checked;setClearKey(checked);if(checked)setSecret('');}}/>清除密钥</label>}
       <div className="actions"><Button onClick={async()=>{const result=await api('magpie',{action:'models',endpoint:c.endpoint,apiKey:secret,clearKey});setModels(result.models);toast(`已拉取 ${result.models.length} 个 Magpie 模型`);}}>拉取模型</Button><small>使用上方填写的地址和密钥；此操作不调用模型</small></div>
       <MagpieModelField model={c.model} onChange={v=>set('model',v)} models={models}/>
       <div className="field-pair"><Field label="每轮最多请求 Magpie 几次"><input type="number" min="1" max="20" value={c.maxRounds} onChange={e=>set('maxRounds',Number(e.target.value))}/></Field><Field label="单次输出上限（tokens）"><input type="number" min="256" max="16384" value={c.maxTokens} onChange={e=>set('maxTokens',Number(e.target.value))}/></Field></div>

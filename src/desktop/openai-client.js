@@ -6,7 +6,11 @@ function normalizeEndpoint(value, fallback = 'http://127.0.0.1:3425/v1') {
     throw new Error('请填写不含凭据、参数的 HTTP(S) 地址');
   }
   url.pathname = url.pathname.replace(/\/+$/, '').replace(/\/(chat\/completions|models)$/, '');
-  if (!url.pathname || url.pathname === '/') url.pathname = '/v1';
+  if (url.hostname.toLowerCase() === 'openrouter.ai' && ['', '/', '/v1', '/api'].includes(url.pathname)) {
+    url.pathname = '/api/v1';
+  } else if (!url.pathname || url.pathname === '/') {
+    url.pathname = '/v1';
+  }
   return url.href.replace(/\/+$/, '');
 }
 
@@ -23,7 +27,11 @@ async function request(label, route, body, c, signal) {
     throw new Error(signal?.aborted ? `${label} 请求已停止` : `${label} 连接失败或超时，请检查服务地址与运行状态`);
   }
   let result;
-  try { result = await response.json(); } catch { throw new Error(`${label} HTTP ${response.status}：未返回有效 JSON`); }
+  try { result = await response.json(); } catch {
+    throw new Error(response.status === 404
+      ? `${label} HTTP 404：未返回有效 JSON（请检查接口路径，例如 OpenRouter 需使用 /api/v1）`
+      : `${label} HTTP ${response.status}：未返回有效 JSON`);
+  }
   if (!response.ok || result?.error) {
     let detail = String(result?.error?.message || (typeof result?.error === 'string' ? result.error : '')
       || (response.status === 401 || response.status === 403 ? '请检查密钥和接口权限'
