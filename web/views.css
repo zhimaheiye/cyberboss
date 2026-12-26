@@ -536,6 +536,8 @@
 .settings-category .hint { margin-block: 12px; }
 .settings-category dl { font-size: 13px; }
 .settings-category dd { overflow-wrap: anywhere; }
+.settings-switch-banner { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
+.settings-switch-banner button { flex-shrink: 0; font-size: 13px; padding: 7px 12px; }
 .jobs-toolbar, .job-record-heading, .run-heading {
   display: flex;
   align-items: center;

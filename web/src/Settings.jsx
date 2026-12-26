@@ -28,6 +28,11 @@ export default function Settings() {
   },[state.settings]);
   const models=state.agent.models||[];const known=!model||models.some(m=>(m.model||m.id)===model);
   const maintenance=state.maintenance, status=maintenance?.status;
+  async function switchToCodex() {
+    const current = await api('main-api');
+    await api('main-api', { ...current, action: 'save', mode: 'codex' });
+    await refresh();
+  }
   async function login() {
     const tab=window.open('about:blank','cyberboss-login');
     if(tab)tab.opener=null;
@@ -52,15 +57,20 @@ export default function Settings() {
       {sections.map(([id,label])=><button key={id} type="button" aria-pressed={section===id} aria-controls={`settings-${id}`} onClick={()=>setSection(id)}>{label}</button>)}
     </div>
     <div className="settings-category" id="settings-codex" hidden={section!=='codex'}>
-    <section className="panel"><div className="section-heading"><h2>主 API 与工作节奏</h2><Badge>{activeMode==='api'?'API Key 接口':'本机 Codex'}</Badge></div>
+    <section className="panel"><div className="section-heading"><h2>主 API 与工作节奏</h2><Badge value={activeMode==='api'?'running':'active'}>{activeMode==='api'?'当前生效：API Key 接口':'当前生效：Codex 订阅'}</Badge></div>
     <div className="workspace-sections" role="group" aria-label="主 API 方式" style={{justifySelf:'start',marginBottom:14}}>
       <button type="button" aria-pressed={provider==='codex'} onClick={()=>setProvider('codex')}>Codex 订阅</button>
       <button type="button" aria-pressed={provider==='api'} onClick={()=>setProvider('api')}>API Key + 接口地址</button>
     </div>
-    {provider==='api' && activeMode!=='api' && <p className="hint">保存下方配置后，聊天、自然唤醒与默认托管事项将改用所选 API 模型。</p>}
-    {provider==='codex' && activeMode==='api' && <p className="progress-warning">当前主 API 正在使用 API Key 接口。点击「切回 Codex 订阅」即可恢复本机订阅。</p>}
-    <Form submit="保存设置" onSave={async d=>{
-    await api('settings',{...draft,model,checkinMinutes:Number(draft.checkinMinutes)});await refresh();toast('设置已保存');
+    {provider==='api' && activeMode!=='api' && <p className="hint">当前实际生效的仍是本机 Codex 订阅。请在下方「主 API · API Key + 接口地址」卡片填写后点击「保存并切换到 API 接口」才会切换；本卡片的保存按钮只保存唤醒与免打扰设置。</p>}
+    {provider==='codex' && activeMode==='api' && <div className="alert settings-switch-banner" role="status">
+      <span>当前实际生效的仍是 API Key 接口。可直接点击右侧按钮立即切回，或点下方「保存并切回 Codex 订阅」一并保存设置。</span>
+      <Button className="primary" onClick={async()=>{await switchToCodex();toast('已切回 Codex 订阅，下次执行生效');}}>立即切回 Codex 订阅</Button>
+    </div>}
+    <Form submit={provider==='codex' && activeMode==='api' ? '保存并切回 Codex 订阅' : provider==='api' ? '保存工作节奏设置' : '保存设置'} onSave={async d=>{
+    if (provider==='codex' && activeMode==='api') await switchToCodex();
+    await api('settings',{...draft,model,checkinMinutes:Number(draft.checkinMinutes)});await refresh();
+    toast(provider==='codex' && activeMode==='api' ? '已切回 Codex 订阅并保存设置，下次执行生效' : '设置已保存');
   }}>{provider==='codex'&&<><Field label="Codex 模型"><div className="input-action"><select value={custom||!known?'__custom__':model} onChange={e=>{setCustom(e.target.value==='__custom__');if(e.target.value!=='__custom__')setModel(e.target.value);}}><option value="">沿用 Codex 默认模型</option>{models.map(m=><option key={m.model||m.id} value={m.model||m.id}>{m.displayName||m.model||m.id}{m.isDefault?'（默认）':''}</option>)}<option value="__custom__">手动填写模型 ID…</option></select><Button onClick={async()=>{const result=await api('models',{});await refresh();toast(`已拉取 ${result.models.length} 个模型`);}}><RefreshCw size={16}/>拉取模型</Button></div></Field>
     {(custom||!known)&&<Field label="模型 ID"><input value={model} onChange={e=>setModel(e.target.value)} placeholder="填写模型 ID"/></Field>}</>}
     <label className="switch-row"><span><strong>自然唤醒</strong><small>Agent 定期看看是否有值得跟进的事情</small></span><input type="checkbox" role="switch" checked={!!draft.checkinEnabled} onChange={e=>setDraft({...draft,checkinEnabled:e.target.checked})}/></label>

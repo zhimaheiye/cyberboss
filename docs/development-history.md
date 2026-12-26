@@ -2,6 +2,10 @@
 
 此文件按阶段记录需求、结果和未完成事项。早期工作由现有 Git、源码、文档与会话补记，不能把补记日期当作每项变更的原始提交时间。真实业务流水、聊天与截图不进入公开历史。
 
+## 2026-12-26 · 修复主 API 切回 Codex 订阅入口与保存行为
+
+修正 `设置 → 主 API 与唤醒`（`web/src/Settings.jsx`、`web/src/MainApiSettings.jsx`、`web/views.css`）中提示文案提到「切回 Codex 订阅」但当前视图找不到按钮、且点「保存设置」未切换 `main-api` 的问题。现于提示条内直接提供「立即切回 Codex 订阅」按钮，下方主按钮同步为「保存并切回 Codex 订阅」，并明确区分工作节奏保存与 API 接口切换按钮。未运行测试、构建、重启或浏览器验收。
+
 ## 2026-12-26 · 全部额度卡片支持移除与恢复
 
 在 [AI 额度](features/ai-quotas.md)卡片头部与设置弹窗统一开放删除／移除按钮：工作台手动条目与 Antigravity 账号直接删除，Deck 手动条目、Gemini 网页、Codex、DeepSeek 等来源支持一键移除（写入 `hidden` 列表，隐藏的 Gemini 不再轮询）并在页脚恢复栏还原；若仍被资源或工具引用，确认时支持一键解除关联并移除（`src/desktop/quotas.js`、`web/src/Quotas.jsx`、`web/views.css`）。未运行测试、构建、重启或浏览器验收。

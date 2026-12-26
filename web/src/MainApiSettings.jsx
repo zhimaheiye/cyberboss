@@ -12,7 +12,7 @@ export default function MainApiSettings() {
   if (error) return <section className="panel settings-wide"><h2>主 API · API Key + 接口地址</h2><p className="alert error">{error}</p></section>;
   if (!c) return null;
   return <section className="panel settings-wide">
-    <div className="section-heading"><h2>主 API · API Key + 接口地址</h2><Badge>{c.mode === 'api' ? '当前使用' : '未启用'}</Badge></div>
+    <div className="section-heading"><h2>主 API · API Key + 接口地址</h2><Badge value={c.mode === 'api' ? 'active' : ''}>{c.mode === 'api' ? '当前使用' : '未启用'}</Badge></div>
     <p>兼容 OpenAI 的 <code>/models</code> 与 <code>/chat/completions</code>（含 function tools）。切换后，聊天、自然唤醒与默认托管事项的主 Agent 都走这里；带图聊天需要模型支持图片输入。</p>
     <Form submit="保存并切换到 API 接口" onSave={async () => {
       const next = await api('main-api', { ...c, mode: 'api', action: 'save', apiKey: secret, clearKey });
@@ -36,14 +36,14 @@ export default function MainApiSettings() {
         <Field label="单次输出上限（tokens）"><input type="number" min="256" max="16384" value={c.maxTokens} onChange={e => set('maxTokens', Number(e.target.value))} /></Field>
       </div>
       <p className="hint">任务材料、图片和工具结果会发送到所选模型，可能产生费用。API Key 只保存在本机数据目录，不会回显、不放入模型上下文，错误与工具日志会遮盖密钥。主 API 使用工作台提供的 function tools，不含通用命令行、Codex 的其他 MCP 或 Moraine 记忆工具。</p>
-      <div className="form-section">
+      {c.mode === 'api' && <div className="form-section">
         <Button onClick={async () => {
           const next = await api('main-api', { ...c, action: 'save', mode: 'codex' });
           setC(next); setModels(next.models); setSecret(''); setClearKey(false); await refresh();
           toast('已切回 Codex 订阅，下次执行生效');
         }}>切回 Codex 订阅</Button>
         <small>切回时保留已填的接口、密钥与模型，方便再次切换。</small>
-      </div>
+      </div>}
     </Form>
   </section>;
 }

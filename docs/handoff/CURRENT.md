@@ -4,6 +4,8 @@
 
 ## 当前批次
 
+修复 `设置 → 主 API 与唤醒`（`web/src/Settings.jsx`、`web/src/MainApiSettings.jsx`、`web/views.css`）切回 Codex 订阅入口缺失与保存无效的问题：当实际生效为 API Key 接口且视图切到 `Codex 订阅` 时，提示条内直接提供「立即切回 Codex 订阅」按钮，表单提交按钮同步变为「保存并切回 Codex 订阅」并实际调用 `api('main-api', { action: 'save', mode: 'codex' })`；在 `API Key + 接口地址` 视图明确区分上方「保存工作节奏设置」与下方「保存并切换到 API 接口」，并将「切回 Codex 订阅」按钮收敛为仅在 API 模式启用时显示。待刷新或重启工作台后实机验收；未运行测试、构建或浏览器验证。
+
 开放所有 AI 额度卡片的删除／移除与恢复能力（`src/desktop/quotas.js`、`web/src/Quotas.jsx`、`web/views.css`）：手动条目与 Antigravity 账号支持直接删除，Deck 手动条目、`Gemini 网页`、`Codex`、`DeepSeek` 等外部卡片支持一键隐藏并在页面底部恢复栏还原（隐藏的 `Gemini 网页` 不再继续轮询）；若卡片仍被资源中心或工具引用，二次确认可一键解除关联并移除。待重启工作台并强制刷新浏览器验收；未运行测试、构建或浏览器验证。
 
 修复 Antigravity 重复授权卡片、补齐实时 Gemini 额度聚合并完成一轮工作台视觉与交互对齐优化：`src/desktop/antigravity-oauth.js` 改用兼容 Quota Deck 的 `ag-<hash>` ID 并按 ID/邮箱去重合并；当 `retrieveUserQuotaSummary` 不含 Gemini 组时，自动补充并置顶 `fetchAvailableModels` 的实时 Gemini 剩余比例与重置时间。`src/desktop/resources.js` 为引用额度透出 `source`，`web/src/Resources.jsx` 改为统一工具栏与搜索栏、消除重复标题、对齐所有权益行与「更新状态」按钮、内嵌额度进度条及「重新授权／单来源刷新」快捷按钮。`web/src/Quotas.jsx` 优化标题换行与重置倒计时，`web/src/WorkspaceNav.jsx` 替换重复导航图标，`web/style.css` 与 `web/views.css` 升级为更克制统一的设计令牌、粘性顶栏、语义徽章与卡片网格，并清除未读提醒 `border-left` 强调边；`web/sw.js` 升至 `cyberboss-shell-v16`。已在本机合并重复账号并实测读取到 Gemini 实时额度；未运行项目测试、构建或浏览器验收。
