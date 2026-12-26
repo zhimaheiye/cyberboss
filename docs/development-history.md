@@ -2,6 +2,10 @@
 
 此文件按阶段记录需求、结果和未完成事项。早期工作由现有 Git、源码、文档与会话补记，不能把补记日期当作每项变更的原始提交时间。真实业务流水、聊天与截图不进入公开历史。
 
+## 2026-12-26 · 可搜索模型选择器与模型 ID 统一显示
+
+将 `web/src/MagpieSettings.jsx` 中的 `MagpieModelField`（主 API、Magpie、网络回退、托管事项共用）升级为可搜索下拉：支持多关键词匹配模型 ID 与显示名称、上限 80 条渲染提示、以及直接输入自定义模型 ID。统一以模型 ID 作为选中态与下拉主标题（显示名称仅作副标题），同步调整 `web/src/Settings.jsx` 的 Codex 模型下拉显示；并在 `src/desktop/main-api.js` 修复拉取新地址目录后保存清空目录的问题。未运行测试、构建、重启或浏览器验收。
+
 ## 2026-12-26 · 修复 OpenRouter 路径归一化与清除密钥陷阱
 
 在 `src/desktop/openai-client.js` 中对 `openrouter.ai` 的根路径、`/v1`、`/api` 自动归一化为 `/api/v1`，并为 HTTP 404 非 JSON 响应补充接口路径提示；同步修正 `main-api.js`、`magpie.js`、`retrieval.js` 中 `clearKey` 覆盖新输入密钥的顺序，在 `MainApiSettings.jsx` 与 `MagpieSettings.jsx` 中使新密钥输入与「清除密钥」互斥并补充示例与说明。本机直连验证 `https://openrouter.ai/api/v1/models` 返回 200（491 个模型）；未运行测试、构建、重启或浏览器验收。

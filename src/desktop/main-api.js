@@ -22,7 +22,7 @@ class MainApi {
   view() {
     const { apiKey, enabled, ...config } = this.config();
     return { ...config, hasKey: !!apiKey,
-      models: config.mode === 'api' && config.endpoint === this.catalogEndpoint ? this.catalog : [] };
+      models: config.endpoint && config.endpoint === this.catalogEndpoint ? this.catalog : [] };
   }
   draft(input = {}) {
     const old = this.config();
@@ -57,7 +57,7 @@ class MainApi {
     }
     writeJson(this.file, c);
     this.store.data.mainApiMode = c.mode;
-    if (c.endpoint !== old.endpoint) { this.catalog = []; this.catalogEndpoint = ''; }
+    if (this.catalogEndpoint && this.catalogEndpoint !== c.endpoint) { this.catalog = []; this.catalogEndpoint = ''; }
     this.changed();
     return this.view();
   }
