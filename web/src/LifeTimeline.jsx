@@ -133,7 +133,7 @@ export default function LifeTimeline() {
       <div className="life-day-heading">
         <strong>{activeDay || '加载中…'}</strong>
         {data?.range && <small>
-          {fmtTime(data.range.start, activeDay)} – {fmtTime(data.range.end, activeDay)}
+          {fmtTime(data.range.start, activeDay)} – {data.range.ongoing ? '至今' : fmtTime(data.range.end, activeDay)}
           {data.range.pending ? '（生活日边界待补）' : ''}
         </small>}
       </div>

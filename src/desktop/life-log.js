@@ -298,9 +298,20 @@ class LifeLog {
 
   // ---- Life day calculation (wake-up to next main sleep end) ----
 
+  effectiveKind(s) {
+    if (!s) return 'unknown';
+    if (s.kind === 'main' || s.kind === 'nap') return s.kind;
+    const startMs = toMs(s.start);
+    const endMs = toMs(s.end);
+    const minutes = Number.isFinite(Number(s.asleepMinutes))
+      ? Number(s.asleepMinutes)
+      : (startMs !== null && endMs !== null && endMs > startMs ? (endMs - startMs) / 60000 : 0);
+    return minutes >= 180 ? 'main' : 'nap';
+  }
+
   mainSleepsSorted() {
     return this.sleepRecords
-      .filter(s => s.kind === 'main' && !s.removed && toMs(s.end) !== null)
+      .filter(s => this.effectiveKind(s) === 'main' && !s.removed && toMs(s.end) !== null)
       .sort((a, b) => toMs(a.end) - toMs(b.end));
   }
 
@@ -331,12 +342,22 @@ class LifeLog {
 
     if (startSleep) {
       const startMs = toMs(startSleep.end);
-      const endMs = nextSleep ? toMs(nextSleep.end) : Math.max(Date.now(), startMs + 24 * 60 * 60 * 1000);
+      if (nextSleep) {
+        return {
+          lifeDay: key,
+          start: new Date(startMs).toISOString(),
+          end: new Date(toMs(nextSleep.end)).toISOString(),
+          pending: false,
+          ongoing: false,
+          hasWakeBoundary: true,
+        };
+      }
       return {
         lifeDay: key,
         start: new Date(startMs).toISOString(),
-        end: new Date(endMs).toISOString(),
-        pending: !nextSleep,
+        end: new Date(Math.max(Date.now(), startMs)).toISOString(),
+        pending: false,
+        ongoing: true,
         hasWakeBoundary: true,
       };
     }
@@ -347,6 +368,7 @@ class LifeLog {
       start: new Date(calStart).toISOString(),
       end: new Date(calStart + 24 * 60 * 60 * 1000).toISOString(),
       pending: true,
+      ongoing: false,
       hasWakeBoundary: false,
     };
   }
@@ -1108,7 +1130,11 @@ class LifeLog {
       const startMs = toMs(s.start);
       if (endMs === null || startMs === null) return false;
       return (endMs >= rStart && endMs <= rEnd + 60 * 1000) || (startMs >= rStart && startMs < rEnd);
-    });
+    }).map(s => ({
+      ...s,
+      rawKind: s.kind || 'unknown',
+      kind: this.effectiveKind(s),
+    }));
 
     const plans = this.plans.filter(p => {
       if (p.status === 'cancelled') return false;

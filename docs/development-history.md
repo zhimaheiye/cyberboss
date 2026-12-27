@@ -4,6 +4,10 @@
 
 写入长期开发原则，增加本机目录说明和设置页入口。服务按文件检测变化、保护写入、通知页面，运行态冲突保留副本。新增本地命令行批量预览、应用、引用迁移、回退和中断恢复，支持工作台与独立长期记忆合并备份、清单校验和恢复到新目录。多设备与睡眠来源固定，修正睡眠请求参数和状态提示。未运行测试、构建、服务重启或真实迁移。
 
+## 2026-12-27 · 修复无类型睡眠导致生活日待补
+
+`LifeLog` 新增 `effectiveKind()`：来源未标注睡眠类型（`kind: "unknown"`）时，时长 ≥ 180 分钟按主睡眠划分日界，否则按小睡展示；保留 `rawKind` 不改写磁盘数据。拆分 `range()` 的 `pending`（缺起床边界）与 `ongoing`（已有起床边界、尚未进入下次主睡眠，标题显示「至今」）。同步更新 `LifeTimeline.jsx` 与计划文档；未运行测试、构建或重启验收。
+
 ## 2026-12-27 · 实现 AI 主动记录日常活动与生活日程第一版
 
 新增 `src/desktop/activity-capture.ps1`、`activity-capture.js`、`activity-vision.js`、`life-log.js`、`mcp-http.js`、`life-sources.js` 与 `web/src/LifeTimeline.jsx`，接入 `app.js`、`server.js`、`tools.js`（`cb_life`）、`magpie-agent.js`、`templates/desktop-instructions.md`、`web/src/Records.jsx`、`web/views.css`、`web/sw.js`（`v17`）。固定使用本机 Ollama `qwen3-vl:4b-instruct`，外部 AI 不接收活动数据。已只读确认本机 Ollama 含目标模型且 `vegila`/`health` 为 HTTP MCP；未运行测试、构建、语法检查、重启或实机采集验收。
