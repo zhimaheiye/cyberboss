@@ -82,6 +82,9 @@ async function startDesktop(config) {
           if (auth) throw new Error('请从本机工作台打开愿望寄存处');
           return json(res, 200, app.wishes.view());
         }
+        if (req.method === 'GET' && url.pathname === '/api/life') {
+          return json(res, 200, app.lifeLog.view(url.searchParams.get('day')));
+        }
         if (req.method === 'GET' && url.pathname === '/api/habits') return json(res, 200, app.habits.view());
         if (req.method === 'GET' && url.pathname === '/api/habits/history') return json(res, 200,
           app.habits.history(url.searchParams.get('id'), url.searchParams.get('before')));
@@ -217,6 +220,41 @@ async function startDesktop(config) {
             result = app.wishes.update(body);
             app.pageRevisions.wish = (app.pageRevisions.wish || 0) + 1;
             break;
+          case '/api/life': {
+            const act = body.action;
+            if (act === 'editText') result = app.lifeLog.editText(body.id, body.text);
+            else if (act === 'setFeeling') result = app.lifeLog.setFeeling(body.id, body.feeling);
+            else if (act === 'split') result = app.lifeLog.split(body.id, body.at);
+            else if (act === 'merge') result = app.lifeLog.merge(body.id, body.otherId);
+            else if (act === 'adjust') result = app.lifeLog.adjust(body.id, body.start, body.end);
+            else if (act === 'deleteRange') result = app.lifeLog.deleteRange(body.start, body.end);
+            else if (act === 'removeExample') result = app.lifeLog.removeExample(body.id);
+            else if (act === 'undo') result = app.lifeLog.undo(body.receiptId);
+            else if (act === 'record') result = app.lifeLog.record(body.entries, body.messageId || '');
+            else if (act === 'pause') {
+              app.store.data.settings.activityCaptureEnabled = false;
+              app.store.save();
+              app.activityCapture.sync();
+              app.pageRevisions.life = (app.pageRevisions.life || 0) + 1;
+              result = app.lifeLog.view(body.day);
+            } else if (act === 'resume') {
+              app.store.data.settings.activityCaptureEnabled = true;
+              app.store.save();
+              app.activityCapture.sync();
+              app.pageRevisions.life = (app.pageRevisions.life || 0) + 1;
+              result = app.lifeLog.view(body.day);
+            } else if (act === 'excludeApp') {
+              result = { excludedApps: app.lifeLog.excludeApp(body.app || app.activityCapture.lastProcess) };
+              app.pageRevisions.life = (app.pageRevisions.life || 0) + 1;
+              app.changed();
+            } else if (act === 'bind') {
+              result = app.lifeSources.bind({ activity: body.activity, sleep: body.sleep });
+            } else if (act === 'retrySource') {
+              await app.lifeSources.retry(body.target);
+              result = app.lifeLog.view(body.day);
+            } else throw new Error('未知生活时间线操作');
+            break;
+          }
           case '/api/decision-guide': return json(res, 200, app.decisionGuide.save(body));
           case '/api/decision-matrices': return json(res, 200, app.decisionMatrices.save(body));
           case "/api/chat": result = app.chat(body.text, body.images, body.requestId, body.decisionMatrixId, body.panelDate, body.pageContext); break;

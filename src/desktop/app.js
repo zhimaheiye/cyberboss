@@ -13,6 +13,10 @@ const { MainApi } = require('./main-api');
 const { Moraine } = require('./moraine');
 const { WorkState } = require('./work-state');
 const { Foreground } = require('./foreground');
+const { LifeLog } = require('./life-log');
+const { ActivityCapture } = require('./activity-capture');
+const { ActivityVision } = require('./activity-vision');
+const { LifeSources } = require('./life-sources');
 const { PromptPreferences } = require('./prompt-preferences');
 const { saveChatImages, removeChatImages, resolveChatAttachments } = require("./chat-images");
 const { Notifications } = require("./notifications");
@@ -67,6 +71,10 @@ class DesktopApp {
     this.retrieval = new Retrieval(this, changed);
     this.work = new WorkState(this);
     this.foreground = new Foreground(this);
+    this.lifeLog = new LifeLog(this, dir);
+    this.activityCapture = new ActivityCapture(this, this.lifeLog);
+    this.activityVision = new ActivityVision(this, this.lifeLog, this.activityCapture);
+    this.lifeSources = new LifeSources(this, this.lifeLog);
     this.preferences = new PromptPreferences(this.store);
     this.retention = new Retention(this);
     this.threadMaintenance = new ThreadMaintenance(this);
@@ -88,6 +96,9 @@ class DesktopApp {
     catch (error) { this.todo.error = error.message; }
     this.agent.toolNames = this.tools.listTools().map(t => t.name);
     this.foreground.sync();
+    this.activityCapture.sync();
+    this.activityVision.start();
+    this.lifeSources.start();
     this.noticeJobExceptions();
     this.timer = setInterval(() => this.tick().catch(error => { this.error = error.message; this.changed(); }), 15000);
     this.changed();
@@ -99,6 +110,7 @@ class DesktopApp {
       .filter(entry => JSON.parse(entry.text).background === false).map(entry => entry.id);
     return { settings: d.settings, magpie: this.magpie.view(), mainApi: this.mainApi.view(), jobs: d.jobs, work: this.work.overview(), runs: d.runs.slice(-200).map(runSummary), messages: d.messages.slice(-300),
       pendingChats, panelItems: orderedPanelItems(d), inbox: inboxSummary(d.messages), foreground:this.foreground.view(), maintenance: this.maintenance.view(), breathing: this.breathing.view(),
+      activity: { capture: this.activityCapture.view(), vision: this.activityVision.view(), sources: this.lifeSources.view().status },
       learnedSkills: this.skills.invoke({ action: "list" }),
       ...observationViews(d.observations), agent: this.agent.view(), taskService: { url: this.todo.url, error: this.todo.error },
       memoryDir: path.join(this.store.dir, "memory"), stateDir: this.store.dir, error: this.error || "",
@@ -448,6 +460,10 @@ class DesktopApp {
     if (reschedule) this.store.data.nextCheckinAt = new Date(Date.now() + minutes * 60000).toISOString();
     this.store.data.settings.foregroundEnabled = input.foregroundEnabled !== false;
     this.foreground.sync();
+    if (input.activityCaptureEnabled !== undefined) {
+      this.store.data.settings.activityCaptureEnabled = input.activityCaptureEnabled !== false;
+      this.activityCapture.sync();
+    }
     this.store.save(); this.changed(); return this.store.data.settings;
   }
   newTopic() {
@@ -464,6 +480,9 @@ class DesktopApp {
   async close() {
     this.stopped = true; clearInterval(this.timer);
     this.foreground.stop();
+    this.activityCapture.stop();
+    this.activityVision.stop();
+    this.lifeSources.stop();
     this.moraine.close();
     this.retrieval.cancel();
     await this.threadMaintenance.close();

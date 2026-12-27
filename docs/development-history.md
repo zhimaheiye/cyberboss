@@ -1,5 +1,9 @@
 # 开发历史
 
+## 2026-12-27 · 实现 AI 主动记录日常活动与生活日程第一版
+
+新增 `src/desktop/activity-capture.ps1`、`activity-capture.js`、`activity-vision.js`、`life-log.js`、`mcp-http.js`、`life-sources.js` 与 `web/src/LifeTimeline.jsx`，接入 `app.js`、`server.js`、`tools.js`（`cb_life`）、`magpie-agent.js`、`templates/desktop-instructions.md`、`web/src/Records.jsx`、`web/views.css`、`web/sw.js`（`v17`）。固定使用本机 Ollama `qwen3-vl:4b-instruct`，外部 AI 不接收活动数据。已只读确认本机 Ollama 含目标模型且 `vegila`/`health` 为 HTTP MCP；未运行测试、构建、语法检查、重启或实机采集验收。
+
 ## 2026-12-27 · 补充生活日、设备来源和自然语言日程
 
 [活动计划](features/personal-activity-plan.md)补充主睡眠与小睡、起床日界、MCP 固定绑定、多设备融合和两个自然语言入口。仅文档，未接入设备或读取健康记录。

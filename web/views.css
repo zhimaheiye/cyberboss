@@ -633,3 +633,44 @@
   .job-run-entry > summary { gap: 6px; }
   .workspace-sections button { padding: 7px 9px; }
 }
+
+/* Life timeline (AI active recording, sleep, plans & MCP sources) */
+.life-timeline { display: flex; flex-direction: column; gap: 14px; margin-bottom: 24px; }
+.life-status-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 14px; border-radius: 12px; background: var(--surface, #f6f7f5); border: 1px solid var(--border, #e2e5df); }
+.life-status-info, .life-status-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.life-badge { font-size: 12px; padding: 2px 8px; border-radius: 999px; font-weight: 600; }
+.life-badge.ok { background: #e3f2e8; color: #245f39; }
+.life-badge.paused { background: #eceee9; color: #525852; }
+.life-badge.warn { background: #f8efd9; color: #7a5813; }
+.life-meta { font-size: 12.5px; color: var(--muted, #626962); }
+.life-error { color: #b42318; }
+.life-day-bar { display: flex; align-items: center; gap: 10px; padding: 6px 2px; }
+.life-day-heading { display: flex; flex-direction: column; min-width: 160px; }
+.life-day-heading small { font-size: 12px; color: var(--muted, #626962); }
+.life-sleep-strip { display: flex; flex-wrap: wrap; gap: 8px; }
+.life-sleep-item { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: 10px; background: #eef2f7; color: #2c4057; font-size: 13px; }
+.life-source-tag { font-size: 11px; padding: 1px 6px; border-radius: 6px; background: rgba(255,255,255,0.7); }
+.life-plans { padding: 10px 14px; border-radius: 12px; border: 1px dashed var(--border, #d8ddd4); background: var(--surface, #fafbf9); }
+.life-plans h3 { margin: 0 0 8px; font-size: 13px; color: var(--muted, #5c635c); }
+.life-plans ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; }
+.life-plans li { display: flex; gap: 10px; font-size: 13.5px; }
+.life-plans time { color: var(--muted, #626962); min-width: 96px; font-variant-numeric: tabular-nums; }
+.life-segments { display: flex; flex-direction: column; gap: 10px; }
+.life-seg { padding: 12px 14px; border-radius: 12px; border: 1px solid var(--border, #e2e5df); background: var(--card, #fff); }
+.life-seg.is-open { border-color: #6ea884; }
+.life-seg-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px; margin-bottom: 6px; }
+.life-seg-time { font-size: 12.5px; color: var(--muted, #5c635c); font-variant-numeric: tabular-nums; }
+.life-seg-tags { display: flex; flex-wrap: wrap; gap: 4px; }
+.life-tag { font-size: 11px; padding: 1px 6px; border-radius: 6px; background: #eff2ee; color: #4d564e; }
+.life-seg-text { margin: 0 0 6px; font-size: 14.5px; line-height: 1.55; }
+.life-seg-feeling { margin: 4px 0 6px; padding: 6px 10px; border-radius: 8px; background: #f8f5ee; color: #544632; font-size: 13px; }
+.life-seg-actions { display: flex; flex-wrap: wrap; gap: 4px; }
+.life-seg-detail { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border, #eceee9); font-size: 12.5px; display: flex; flex-direction: column; gap: 4px; }
+.life-detail-chip { display: inline-block; margin: 2px 6px 2px 0; padding: 1px 6px; border-radius: 6px; background: #f2f4f0; }
+.life-sources-panel { padding: 10px 14px; border-radius: 12px; border: 1px solid var(--border, #e2e5df); background: var(--surface, #f8f9f7); }
+.life-sources-panel summary { cursor: pointer; font-size: 13.5px; font-weight: 500; }
+.life-sources-grid { margin-top: 10px; display: flex; flex-direction: column; gap: 10px; }
+.life-source-row { display: grid; grid-template-columns: 160px minmax(140px, 220px) 1fr auto; gap: 8px; align-items: center; font-size: 13px; }
+@media (max-width: 720px) {
+  .life-source-row { grid-template-columns: 1fr; }
+}

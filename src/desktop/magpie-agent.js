@@ -8,7 +8,7 @@ const { readChatImage } = require('./chat-images');
 const { stillEligible } = require('./network-fallback');
 // Use the existing workbench tools; Codex-only MCP plugins stay with Codex.
 const TOOLS = new Set(['cb_work','cb_verification','cb_browser','cb_maintenance','cb_skills','cb_observe','cb_task_history','cb_toolbox']);
-const CHAT_TOOLS = new Set(['cb_jobs','cb_panel','cb_workspace','cb_habits','cb_music','cb_wishes','cb_checklists','cb_goals','cb_foreground','cb_chat_image']);
+const CHAT_TOOLS = new Set(['cb_jobs','cb_panel','cb_workspace','cb_habits','cb_music','cb_wishes','cb_life','cb_checklists','cb_goals','cb_foreground','cb_chat_image']);
 
 function readOnlyCall(tool, args) {
   return /^opentodo_(list|get|search|today)_/.test(tool) || tool === 'cb_task_history' || tool === 'cb_verification'
@@ -16,6 +16,7 @@ function readOnlyCall(tool, args) {
     || tool === 'cb_toolbox' && ['list','get','related','quotas'].includes(args.action)
     || tool === 'cb_goals' && ['list','get','tasks','dialogue'].includes(args.action)
     || tool === 'cb_wishes' && args.action === 'list'
+    || tool === 'cb_life' && args.action === 'list'
     || tool === 'cb_observe' && args.action === 'list';
 }
 
