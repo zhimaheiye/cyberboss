@@ -7,8 +7,6 @@ const { TaskHistory } = require("./task-history");
 const { observationViews } = require('./observations');
 const { DesktopTools } = require("./tools");
 const { AgentPool } = require("./agent-pool");
-const reviews = require('./fallback-review');
-const { Magpie } = require('./magpie');
 const { MainApi } = require('./main-api');
 const { Moraine } = require('./moraine');
 const { WorkState } = require('./work-state');
@@ -78,12 +76,11 @@ class DesktopApp {
     this.preferences = new PromptPreferences(this.store);
     this.retention = new Retention(this);
     this.threadMaintenance = new ThreadMaintenance(this);
-    this.magpie = new Magpie(this.store, changed);
     this.mainApi = new MainApi(this.store, changed, this);
     this.moraine = new Moraine(changed);
     this.toolbox.resolve = (ref, collections) => this.retrieval.sources.read(ref, collections);
     this.tools = new DesktopTools({ store: this.store, jobs: this.jobs, todo: this.todo, taskHistory: this.taskHistory, maintenance: this.maintenance,
-      browser: this.browser, skills: this.skills, toolbox: this.toolbox, retrieval: this.retrieval, retention: this.retention, work: this.work, magpie: this.magpie });
+      browser: this.browser, skills: this.skills, toolbox: this.toolbox, retrieval: this.retrieval, retention: this.retention, work: this.work });
     this.notifications = new Notifications(this.store, changed, this.breathing);
     this.checkingReminderJobs = new Set();
     this.agent = new AgentPool({ config, store: this.store, toolNames: [], changed, app: this });
@@ -108,7 +105,7 @@ class DesktopApp {
     const d = this.store.data;
     const pendingChats = this.queue.peekForAccount("desktop")
       .filter(entry => JSON.parse(entry.text).background === false).map(entry => entry.id);
-    return { settings: d.settings, magpie: this.magpie.view(), mainApi: this.mainApi.view(), jobs: d.jobs, work: this.work.overview(), runs: d.runs.slice(-200).map(runSummary), messages: d.messages.slice(-300),
+    return { settings: d.settings, mainApi: this.mainApi.view(), jobs: d.jobs, work: this.work.overview(), runs: d.runs.slice(-200).map(runSummary), messages: d.messages.slice(-300),
       pendingChats, panelItems: orderedPanelItems(d), inbox: inboxSummary(d.messages), foreground:this.foreground.view(), maintenance: this.maintenance.view(), breathing: this.breathing.view(),
       activity: { capture: this.activityCapture.view(), vision: this.activityVision.view(), sources: this.lifeSources.view().status },
       learnedSkills: this.skills.invoke({ action: "list" }),
@@ -124,6 +121,7 @@ class DesktopApp {
       threadMaintenance: this.threadMaintenance.view(), moraine: this.moraine.view() };
   }
   enqueue(text, { jobId = "", id = crypto.randomUUID(), background = true } = {}) {
+    if (jobId && this.jobs.list().some(j => j.id === jobId && j.executor === 'external')) return;
     if (background && jobId && (this.agent.hasJob(jobId) || this.queue.peekForAccount("desktop").some(m => JSON.parse(m.text).jobId === jobId))) return;
     if (this.queue.peekForAccount("desktop").some(m => m.id === id) || this.store.data.runs.some(r => r.queueId === id)) return;
     this.queue.enqueue({ id, accountId: "desktop", senderId: "owner", workspaceRoot: this.config.workspaceRoot,
@@ -191,6 +189,7 @@ class DesktopApp {
   }
   runJob(id, event) {
     const job = this.jobs.list().find(j => j.id === id);
+    if (job?.executor === 'external') throw new Error('外部 Agent 事项仅记录进展');
     if (!job || job.status !== "active") throw new Error("只有已启用的任务可以执行；暂停或阻塞任务请先核对并明确恢复");
     if (!withinWindow(job)) throw new Error("任务不在有效时间窗口内");
     if (job.suppressUntil && Date.parse(job.suppressUntil) > Date.now()) throw new Error("当前周期已静默");
@@ -211,7 +210,7 @@ class DesktopApp {
       this.store.add("runs", { queueId: entry.id, background: false, status: "cancelled",
         finishedAt: new Date().toISOString(), note: "用户已取消排队中的消息" });
     }
-    if (this.agent.chat.active || this.agent.magpieChat.active || this.agent.mainChat.active) await this.agent.cancelChat();
+    if (this.agent.chat.active || this.agent.mainChat.active) await this.agent.cancelChat();
     this.changed();
     return { stopped: true };
   }
@@ -256,7 +255,7 @@ class DesktopApp {
     this.noticeJobExceptions();
     const now = Date.now();
     for (const job of this.jobs.list()) {
-      if (job.status !== "active" || !withinWindow(job)) continue;
+      if (job.executor === 'external' || job.status !== "active" || !withinWindow(job)) continue;
       if (job.suppressUntil && Date.parse(job.suppressUntil) > now) continue;
       const regularDue = job.nextRunAt && Date.parse(job.nextRunAt) <= now;
       const retryDue = job.kind === 'watch' && job.verificationRetry?.at && Date.parse(job.verificationRetry.at) <= now;
@@ -293,7 +292,7 @@ class DesktopApp {
     void this.threadMaintenance.tick().catch(error => { this.error = error.message; this.changed(); });
   }
   noticeJobExceptions() {
-    for (const job of this.jobs.list().filter(j => j.status === 'blocked')) {
+    for (const job of this.jobs.list().filter(j => j.status === 'blocked' && j.executor !== 'external')) {
       const run = this.store.data.runs.findLast(r => r.jobId === job.id);
       if (['running', 'acknowledged'].includes(run?.status)) continue;
       const evidence = job.blocker?.evidence || job.lastError;
@@ -319,20 +318,11 @@ class DesktopApp {
       const input = JSON.parse(entry.text);
       if (entry.id.startsWith("checkin@") && !this.store.data.settings.checkinEnabled) { this.queue.remove(entry.id); return; }
       let job = input.jobId ? this.jobs.list().find(j => j.id === input.jobId) : null;
+      if (entry.id.startsWith('network-review@') || job?.executor === 'external') {
+        this.queue.remove(entry.id); advanced = true; return;
+      }
       if (input.jobId && (!job || job.status !== "active" || !withinWindow(job) || Date.parse(job.suppressUntil) > Date.now())) { this.queue.remove(entry.id); return; }
       if (this.store.data.runs.some(r => r.queueId === entry.id)) { this.queue.remove(entry.id); return; }
-      if (background && entry.id.startsWith(reviews.prefix)) {
-        if (this.mainApi.config().mode === 'api') { this.queue.remove(entry.id); return; }
-        const targets = reviews.nextBatch(this);
-        this.queue.remove(entry.id); advanced = true;
-        if (!targets.length) return;
-        execution = this.store.add('runs', { queueId: entry.id, background: true, status: 'running',
-          reviewTargets: targets.map(r => r.id), routing: { selected: 'codex', model: this.store.data.settings.model,
-            reason: '复核副 API 执行记录，不重放原任务' } });
-        await reviews.reviewBatch(this, execution, targets);
-        reviews.queueReviews(this, execution);
-        return;
-      }
       const skill = job ? this.skills.describe(job.id) : null;
       const run = this.store.add("runs", { queueId: entry.id, jobId: input.jobId, status: "running", background: input.background,
         ...(job ? { definitionHash: definitionHash(job), skillVersion: skill?.status === "ready" ? skill.activeVersion : null } : {}) });
@@ -399,7 +389,7 @@ class DesktopApp {
             run.notificationDecision.suppression = !allowed ? '提醒冷却间隔内' : '任务状态、静默或有效窗口限制';
           }
         } else this.store.add("messages", { role: "assistant", text: reply, kind: "chat", replyTo: entry.id,
-          ...(run.networkReview ? { viaMagpie: true } : {}), topicId: this.store.data.chatTopicId || null, unread: false });
+          topicId: this.store.data.chatTopicId || null, unread: false });
         if (job) { job.lastRunAt = run.finishedAt; job.lastError = job.status === 'blocked' ? job.blocker?.evidence || job.lastError : run.status === 'incomplete' ? run.note : ""; }
       } catch (error) {
         if (input.jobId) job = this.jobs.list().find(j => j.id === input.jobId);
@@ -419,14 +409,8 @@ class DesktopApp {
           run.verification = { status: 'incomplete', summary: error.message, evidence: [], recordedAt: run.finishedAt };
           deferVerification(job, run); job.lastRunAt = run.finishedAt; job.lastError = error.message;
         }
-        else if (job && run.networkReview && !run.magpieEffectPossible && !run.cancelRequested) {
-          // Neither worker dispatched a potentially mutating tool. Keep the
-          // existing recurrence, but never replay the consumed occurrence.
-          run.status = 'incomplete'; run.note = error.message;
-          job.lastError = error.message; job.lastRunAt = run.finishedAt; job.version++;
-        }
         else if (job) { if (job.status === "active") job.status = "blocked"; job.lastError = error.message; job.version++; }
-        else if (input.background && !run.networkReview) {
+        else if (input.background) {
           this.store.data.settings.checkinEnabled = false;
           this.error = `自动唤醒已暂停：${error.message}`;
         }
@@ -439,7 +423,6 @@ class DesktopApp {
       catch (error) { run.learningError = `技能保存未完成：${error.message}`; this.error = run.learningError; }
       this.work.finish(run);
       this.store.save(); this.changed();
-      reviews.queueReviews(this, run);
     } catch (error) { this.error = error.message; this.changed(); }
     finally {
       if (execution) await this.browser.release(execution.id);
@@ -450,12 +433,14 @@ class DesktopApp {
   }
   settings(input) {
     input = { ...this.store.data.settings, ...input };
+    const apiReview = input.apiReview ?? this.store.data.settings.apiReview;
+    if (!['off', 'check', 'repair'].includes(apiReview)) throw new Error('无效的 API 复核方式');
     if (this.agent.active && String(input.model || '').trim() !== (this.store.data.settings.model || '')) throw new Error("请等待当前执行结束或先停止，再切换模型");
     const minutes = Number(input.checkinMinutes);
     if (!Number.isFinite(minutes) || minutes < 10 || minutes > 1440) throw new Error("唤醒间隔为 10～1440 分钟");
     for (const name of ["quietStart", "quietEnd"]) if (input[name] && !/^([01]\d|2[0-3]):[0-5]\d$/.test(input[name])) throw new Error("免打扰时间无效");
     const reschedule = !!input.checkinEnabled !== this.store.data.settings.checkinEnabled || minutes !== this.store.data.settings.checkinMinutes;
-    Object.assign(this.store.data.settings, { model: String(input.model || "").trim(), checkinEnabled: !!input.checkinEnabled, checkinMinutes: minutes,
+    Object.assign(this.store.data.settings, { model: String(input.model || "").trim(), apiReview, checkinEnabled: !!input.checkinEnabled, checkinMinutes: minutes,
       quietStart: input.quietStart || "", quietEnd: input.quietEnd || "" });
     if (reschedule) this.store.data.nextCheckinAt = new Date(Date.now() + minutes * 60000).toISOString();
     this.store.data.settings.foregroundEnabled = input.foregroundEnabled !== false;

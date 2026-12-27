@@ -1,5 +1,14 @@
 # 开发历史
 
+## 2026-12-27 · 主 API 任务复核、聊天界面精简、移除副模型并接入本机向量预设
+
+1. **本机 Ollama 向量预设**：`src/desktop/retrieval.js` 与 `web/src/RetrievalSettings.jsx` 新增「填入本机 Ollama」预设（`http://127.0.0.1:11434/v1`、`qwen3-embedding:0.6b`），同步更新 `docs/features/unified-retrieval.md`。
+2. **主 API 任务复核与按回执撤销**：新增 `src/desktop/api-agent.js`、`api-review.js`、`review-undo.js` 及 `docs/features/api-review.md`，接入 `store.js`、`run-progress.js`、`Settings.jsx` 与 `RunProgress.jsx`。API Key 模式下拟好答复后由同一主 API 独立复核一次，支持关闭／仅修订答复／自动修正（默认），并按 46 个工具、143 个入口边界支持精确改字、按本轮回执撤销及受限补查回读。
+3. **精简聊天界面 UI**：调整 `web/src/Chat.jsx`、`RunProgress.jsx`、`PageAssistant.jsx`、`MessageSave.jsx`、`web/style.css` 与 `web/views.css`（`web/sw.js` 升至 `v19`），将模型、请求次数、用量和步骤收进可展开的执行详情弹窗。
+4. **移除副模型 Magpie 并新增外部 Agent 跟踪**：删除 `magpie.js`、`magpie-agent.js`、`network-fallback.js`、`fallback-review.js`、`MagpieSettings.jsx`，新增 `web/src/ApiModelField.jsx`，更新 `agent-pool.js`、`agent.js`、`app.js`、`jobs.js`、`work-state.js`、`server.js`、`tools.js`、`tool-bridge.js`、`templates/desktop-instructions.md`、`web/src/Jobs.jsx`、`JobActions.jsx`、`WorkDetail.jsx`、`StartActions.jsx`、`shared.jsx` 及相关文档（`main-api.md`、`magpie.md`、`continuous-work.md`、`local-data.md`、`backup-and-privacy.md` 等）。旧自动事项迁回 `main`，强制副模型事项迁为 `external` 并在启动迁移发生实际改动时保存；外部跟踪阻断定时/事件/手动代跑。
+
+前序本机实测 Ollama `qwen3-embedding:0.6b` 向量重建 2,389 片段；本批未运行测试、类型／语法检查、lint、构建、服务重启或浏览器验收。
+
 ## 2026-12-27 · 本机数据自主权、外部整理与时间线固定来源
 
 写入长期开发原则，增加本机目录说明和设置页入口。服务按文件检测变化、保护写入、通知页面，运行态冲突保留副本。新增本地命令行批量预览、应用、引用迁移、回退和中断恢复，支持工作台与独立长期记忆合并备份、清单校验和恢复到新目录。多设备与睡眠来源固定，修正睡眠请求参数和状态提示。未运行测试、构建、服务重启或真实迁移。

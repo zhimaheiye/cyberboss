@@ -3,7 +3,7 @@ const path = require("path");
 const { CodexRpcClient } = require("../adapters/runtime/codex/rpc-client");
 const { mapCodexMessageToRuntimeEvent } = require("../adapters/runtime/codex/events");
 const { recordEvent, finishProgress, preview } = require("./run-progress");
-const { networkFailure, turnError, connectionOnlyRetry } = require('./network-fallback');
+const turnError = (error, fallback) => new Error(preview([error?.message, error?.additionalDetails].filter(Boolean).join(' · ') || fallback, 1200));
 
 class DesktopAgent {
   constructor({ config, store, toolNames, changed, app, lane = 'chat' }) {
@@ -16,14 +16,13 @@ class DesktopAgent {
   }
   client() {
     if (this.rpc) return this.rpc;
-    const review = !!this.active?.run?.reviewTargets;
-    const memoryServer = !review && this.moraine?.mcpConfig();
+    const memoryServer = this.moraine?.mcpConfig();
     this.rpcHasMoraine = Boolean(memoryServer);
     this.rpc = new CodexRpcClient({
       codexCommand: this.config.codexCommand, extraWritableRoots: [this.store.dir],
       env: { ...process.env, CYBERBOSS_DESKTOP_DIR: this.store.dir, CYBERBOSS_AGENT_LANE: this.lane },
       // Own app-server, never attach to an unrelated process on a shared port.
-      mcpServerConfig: review ? [] : [{ name: "cyberboss_desktop", command: process.execPath,
+      mcpServerConfig: [{ name: "cyberboss_desktop", command: process.execPath,
         args: [path.resolve(__dirname, "tool-bridge.js"), this.store.dir, this.lane], toolNames: this.toolNames, toolTimeoutSeconds: 600 },
         memoryServer].filter(Boolean),
     });
@@ -36,7 +35,7 @@ class DesktopAgent {
     this.initializing = (async () => {
       await this.moraine?.startup;
       // A service started from Settings joins both lanes on their next turn.
-      if (this.rpc && !this.active?.threadId && (this.active?.run?.reviewTargets || this.rpcHasMoraine !== (this.moraine?.status === 'ready'))) {
+      if (this.rpc && !this.active?.threadId && this.rpcHasMoraine !== (this.moraine?.status === 'ready')) {
         const old = this.rpc; this.rpc = null; await old.close();
       }
       if (this.active?.run?.cancelRequested) throw new Error('本次任务已取消');
@@ -92,28 +91,6 @@ class DesktopAgent {
       const rpc = await this.initialize();
       if (run?.cancelRequested) throw new Error('本次任务已取消');
       const model = this.store.data.settings.model;
-      if (run?.reviewTargets) {
-        // Never resume a chat/job with the audit material or expose the
-        // workbench tool bridge to a review. No fallback for review turns.
-        const { instructions, outputSchema } = require('./fallback-review');
-        const start = await rpc.sendRequest('thread/start', {
-          cwd: this.config.workspaceRoot, ...(model ? { model } : {}), modelProvider: 'openai',
-          ephemeral: true, sandbox: 'read-only', approvalPolicy: 'never', developerInstructions: instructions,
-          config: { mcp_servers: {}, web_search: 'disabled', features: { apps: false, shell_tool: false } },
-        });
-        const id = start.result?.thread?.id;
-        if (!id || this.active !== active || run.cancelRequested) throw new Error('未能启动 Codex 复核会话');
-        run.routing.model = start.result.model || model || '';
-        active.threadId = id;
-        run.progress = { phase: 'model', lastEventAt: new Date().toISOString() };
-        active.turnRequested = true;
-        const response = await rpc.sendRequest('turn/start', {
-          threadId: id, input: [{ type: 'text', text }], approvalPolicy: 'never',
-          sandboxPolicy: { type: 'readOnly', networkAccess: false }, outputSchema,
-        });
-        active.turnId ||= response.result?.turn?.id || '';
-        return await completion;
-      }
       const catalogModel = model
         ? this.models.find(entry => entry.model === model || entry.id === model)
         : null;
@@ -144,7 +121,6 @@ class DesktopAgent {
       const request = history[currentIndex];
       const recent = background ? [] : history.slice(0, currentIndex < 0 ? history.length : currentIndex)
         .filter(m => m.kind === 'chat' && m.text).slice(-2);
-      // Recall the task itself, without sending serialized job state or a Magpie handoff.
       const query = job ? [job.title, job.instructions].filter(Boolean).join('\n') : text;
       const recall = await this.moraine?.prepare(query, recent) || { status:'offline', text:'', error:'' };
       const memoryClues = recall.text;
@@ -163,16 +139,15 @@ class DesktopAgent {
         currentImages: attachments.length ? this.store.data.messages.find(m=>m.id===run?.queueId)?.images?.map(({id,name})=>({id,name})) : undefined,
         moraineAvailable: this.rpcHasMoraine && this.moraine?.status === 'ready',
         ...(memoryClues ? { moraineRecall: memoryClues } : {}),
-        magpieAvailable: this.store.data.magpieEnabled === true,
         personalPreferences: this.store.data.promptPreferences?.versions?.at(-1)?.text || '',
         workProgress: run?.jobId ? this.store.data.workStates?.[run.jobId] || null : null,
         incomingEvents: run?.inputEvents || [],
         recentMessages: background ? [] : history.slice(0, currentIndex < 0 ? history.length : currentIndex).slice(-16).map(m => ({
           ...(m.pageContext ? {pageContext:m.pageContext} : {}),
-          role:m.role, text:m.text, ...(m.viaMagpie ? { viaMagpie:true } : {}),
+          role:m.role, text:m.text,
           ...(m.images?.length ? {messageId:m.id,images:m.images.filter(i=>!i.expiredAt).map(({id,name,retention})=>({id,name,retention}))} : {})
         })),
-        activeJobs: this.store.data.jobs.filter(j => j.status === "active"
+        activeJobs: this.store.data.jobs.filter(j => j.status === "active" && j.executor !== 'external'
           && !(Date.parse(j.suppressUntil) > Date.now()) && !(Date.parse(j.activeFrom) > Date.now()) && !(Date.parse(j.activeUntil) < Date.now())).map(j => ({
           id: j.id, title: j.title, kind: j.kind, contexts: j.contexts, nextRunAt: j.nextRunAt,
           suppressUntil: j.suppressUntil, activeFrom: j.activeFrom, activeUntil: j.activeUntil,
@@ -193,16 +168,12 @@ class DesktopAgent {
     } catch (error) {
       // Terminate our own runtime on uncertain outcomes; do not start a second overlapping turn.
       await (active.closing || this.rpc?.close()); this.rpc = null;
-      const failure = networkFailure(active, error);
-      if (failure) run.codexNetworkFailure = failure;
       throw error;
     } finally {
       clearTimeout(timer);
       clearTimeout(this.progressTimer); this.progressTimer = null;
       finishProgress(run, run?.cancelRequested ? "cancelled" : "interrupted");
-      if (run?.reviewTargets) {
-        if (this.rpc) { const rpc = this.rpc; this.rpc = null; await rpc.close(); }
-      } else if (active.threadId) await this.threadMaintenance?.finished(this.rpc, active.threadId);
+      if (active.threadId) await this.threadMaintenance?.finished(this.rpc, active.threadId);
       if (run) this.store.save();
       this.active = null; this.approvals = []; this.changed();
     }
@@ -218,16 +189,9 @@ class DesktopAgent {
     if (!a.turnRequested && message.id == null) return;
     const turnId = p.turnId || p.turn?.id;
     if (a.turnId && turnId && turnId !== a.turnId) return;
-    if (a.run?.reviewTargets && (message.id != null && message.method ||
-        ['item/started', 'item/completed'].includes(message.method) &&
-        /tool|command|fileChange|webSearch|imageGeneration|browser|collabAgent/i.test(p.item?.type))) {
-      a.fail(new Error('复核回合只允许分析记录，已停止工具请求'));
-      return;
-    }
     if ((message.id != null && message.method) || (message.method?.startsWith('item/') && p.item?.type !== 'userMessage')
       || message.method === 'turn/plan/updated' || message.method === 'turn/diff/updated') a.executionSeen = true;
     if (message.method === 'error' && p.willRetry) {
-      if (!connectionOnlyRetry(p.error)) a.uncertainDelivery = true;
       if (a.run) {
         const now = new Date().toISOString();
         const detail = preview([p.error?.message, p.error?.additionalDetails].filter(Boolean).join(' · ') || 'Codex 正在重新连接', 800);
@@ -249,7 +213,6 @@ class DesktopAgent {
     if (message.method === "turn/completed") {
       if (p.turn?.status === "failed") a.fail(turnError(p.turn.error, 'Codex failed'));
       else if (p.turn?.status === "interrupted") a.fail(new Error(p.turn.error?.message || 'Codex interrupted'));
-      else if (a.run?.reviewTargets && p.turn?.status !== 'completed') a.fail(new Error('Codex 未确认完成复核'));
       else a.finish(a.final || a.text);
     }
     if (message.method === "turn/failed") a.fail(turnError(p.error, "Codex 执行失败"));

@@ -3,6 +3,7 @@ import { ArrowUp, LoaderCircle, Mic, Square, Sparkles, X } from 'lucide-react';
 import { pageNames } from './WorkspaceNav';
 import { api, Button, useWorkbench } from './shared';
 import { LinkText } from './LocalLinks';
+import { chatRunStatus } from './RunProgress';
 
 const Speech = window.SpeechRecognition || window.webkitSpeechRecognition;
 
@@ -66,8 +67,7 @@ function PanelTurn({ message, replyOverride }) {
   const run = state.runs.findLast(r => r.queueId === message.id);
   const queued = state.pendingChats.includes(message.id);
   const pending = queued || run?.status === 'running';
-  const step = run?.steps?.at(-1);
-  const status = run?.status !== 'running' ? '排队中' : step?.status === 'running' && step.name ? '正在处理 · ' + step.name : '正在整理安排…';
+  const status = queued ? '排队中' : pending && chatRunStatus(run);
   return <div className="panel-chat-turn">
     <p>{message.pageContext?.habitTitle && <strong>{message.pageContext.habitTitle} · </strong>}{message.text}</p>
     <div role="status">

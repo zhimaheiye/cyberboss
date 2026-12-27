@@ -75,11 +75,12 @@
 .panel-chat form .actions { justify-content: flex-end; }
 .panel-chat form small { margin-right: auto; }
 .panel-chat button { font-size: 13px; padding: 7px 12px; }
-.panel-chat-turn { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: start; gap: 4px 10px; }
-.panel-chat-turn p, .panel-chat-turn div { overflow-wrap: anywhere; white-space: pre-wrap; max-height: 9em; overflow: auto; }
-.panel-chat-turn p { color: var(--muted); font-size: 13px; }
-.panel-chat-turn div { grid-column: 1; }
-.panel-chat-turn aside { grid-area: 1 / 2 / 3; display: grid; }
+.panel-chat-turn { display:grid; grid-template-columns:minmax(0,1fr); gap:7px; }
+.panel-chat-turn > :is(p,div) { overflow-wrap:anywhere; white-space:pre-wrap; max-height:9em; overflow:auto; }
+.panel-chat-turn > p { max-width:88%; padding:7px 13px; }
+.panel-chat-turn > div { line-height:1.8; }
+.panel-chat-turn aside { display:flex; flex-wrap:wrap; gap:4px; }
+.panel-chat-turn aside button { font-size:12px; padding:4px 7px; }
 .focus-panel .section-heading, .focus-dates { flex-wrap: wrap; }
 .focus-panel .section-heading .actions { gap: 7px; }
 .focus-panel .section-heading button, .panel-meter button { padding: 7px 10px; font-size: 13px; }

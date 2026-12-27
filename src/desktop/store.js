@@ -63,6 +63,7 @@ class DesktopStore {
       settings: { model: "", checkinEnabled: true, checkinMinutes: 30, quietStart: "23:30", quietEnd: "08:00" },
     };
     this.data.apiToken ||= crypto.randomBytes(32).toString("hex");
+    this.data.settings.apiReview ??= 'repair';
     // Never automatically replay a possibly side-effecting interrupted run.
     for (const run of this.data.runs.filter(r => r.status === "running")) {
       if (run.userStoppedAt) {

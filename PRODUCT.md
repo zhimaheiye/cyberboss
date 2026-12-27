@@ -37,7 +37,7 @@
 | 持续任务 | 聊天与后台双通道、每事项独立会话；持久进展、用户补充、显式来源订阅和通知理由，见[持续工作](docs/features/continuous-work.md) |
 | 工作偏好 | 本机个人提示词、版本历史与默认指令快照；默认升级保留个人编辑 |
 | 长期记忆 | Codex 通过本机 Moraine Home 自动召回、查询和保存跨会话记忆，设置页打开上游管理界面。见[Moraine 接入](docs/features/moraine.md) |
-| Magpie | 设置页选择 API 模型，事项可指定执行者或按技能分配。可选 Codex 网络故障回退，恢复后复核副 API 的执行记录。见[接入说明](docs/features/magpie.md) |
+| [任务复核](docs/features/api-review.md)与[外部跟踪](docs/features/continuous-work.md) | API Key 回合结束后由当前主 API 核对答复与操作，按回执纠正可核实的错误。外部 Agent 事项只登记任务、负责人、进展和结果 |
 | 监控核验 | 查询失败自主切换方法；证据不足记录未完成，进程安排退避重试，详情展示失败与恢复依据 |
 | 通知 | 各页共用可翻页的提醒箱，桌面提醒可直达关联待办，保留提醒原文；支持浏览器 Web Push、去重与免打扰 |
 | 前台应用 | Windows 前台进程触发笔记、待办和托管事项；自然唤醒可结合当前应用查找相关内容 |

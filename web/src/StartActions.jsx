@@ -32,7 +32,7 @@ function DeferTasks({tasks,taskId,close}) {
 
 export default function StartActions({task,subject,step,reason,resources,soon,startBreathing}) {
   const {state,go,refresh,refreshTasks,editJob,toast}=useWorkbench();
-  const [dialog,setDialog]=useState(''),[provider,setProvider]=useState('codex'),[plan,setPlan]=useState('');
+  const [dialog,setDialog]=useState('');
   const [time,setTime]=useState('按任务决定'),[energy,setEnergy]=useState('一般');
   const request=useRef(null);
   const close=()=>setDialog('');
@@ -51,10 +51,6 @@ export default function StartActions({task,subject,step,reason,resources,soon,st
       卡点:reason.title,当前动作:step,可用时间:time,精力:energy,今天和逾期待办数:soon.length,
       待安排:soon.slice(0,12).map(t=>({标题:titleOf(t),日期:t.due.date})),
       资源:resources.slice(0,8).map(r=>({名称:r.title,摘要:r.snippet,引用:r.ref}))},null,2);
-    if(provider==='magpie'){
-      const result=await api('procrastination',{action:'plan',context});
-      setPlan(result.text);return;
-    }
     const text='帮我安排眼前这件事。根据我的目标、现有进度和可用时间，建议一项能独立完成的真实子任务，说明具体产出或完成条件。用下列实际资源，缺的资料直接指出。有合适的委派或改期选项时一并说明。这一次只给建议，任何写入和执行等我选择。\n'+context;
     if(request.current?.text!==text)request.current={text,id:crypto.randomUUID()};
     await api('chat',{text,requestId:request.current.id});request.current=null;
@@ -73,9 +69,7 @@ export default function StartActions({task,subject,step,reason,resources,soon,st
   {dialog==='plan'&&<Dialog title="结合手边资源安排" onClose={close}><div className="field-pair">
     <Field label="可用时间"><select value={time} onChange={e=>setTime(e.target.value)}>{['按任务决定','5 分钟','10 分钟','约半小时','一小时以上'].map(t=><option key={t}>{t}</option>)}</select></Field>
     <Field label="目前精力"><select value={energy} onChange={e=>setEnergy(e.target.value)}>{['很低','一般','还不错'].map(t=><option key={t}>{t}</option>)}</select></Field></div>
-    <Field label="使用模型"><select value={provider} onChange={e=>setProvider(e.target.value)}><option value="codex">主 Agent · 在对话中查看</option>
-      {state.magpie?.enabled&&<option value="magpie">Magpie · 在这里查看</option>}</select></Field>
-    <Button className="primary" onClick={arrange}>发送这次安排请求</Button>{plan&&<p className="preserve-lines">{plan}</p>}
+    <Button className="primary" onClick={arrange}>发送这次安排请求</Button>
   </Dialog>}
   {dialog==='defer'&&<DeferTasks tasks={task&&!soon.some(t=>t.id===task.id)?[task,...soon]:soon} taskId={task?.id} close={close}/>}
   {dialog==='task'&&<CreateTask title={title} description={step} close={close}/>}

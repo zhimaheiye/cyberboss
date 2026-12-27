@@ -4,11 +4,10 @@ import { useWorkbench, usePageFocus, api, Button, Form, Field, Badge, fmt } from
 import RetrievalSettings from './RetrievalSettings';
 import RetentionSettings from './RetentionSettings';
 import PromptPreferences from './PromptPreferences';
-import MagpieSettings from './MagpieSettings';
 import MainApiSettings from './MainApiSettings';
 
 const sections = [
-  ['codex','主 API 与唤醒'], ['magpie','Magpie'], ['preferences','工作偏好'],
+  ['codex','主 API 与唤醒'], ['preferences','工作偏好'],
   ['retrieval','检索与记忆'], ['desktop','通知与浏览器'], ['data','本机数据'],
 ];
 
@@ -63,17 +62,23 @@ export default function Settings() {
       <button type="button" aria-pressed={provider==='codex'} onClick={()=>setProvider('codex')}>Codex 订阅</button>
       <button type="button" aria-pressed={provider==='api'} onClick={()=>setProvider('api')}>API Key + 接口地址</button>
     </div>
-    {provider==='api' && activeMode!=='api' && <p className="hint">当前实际生效的仍是本机 Codex 订阅。请在下方「主 API · API Key + 接口地址」卡片填写后点击「保存并切换到 API 接口」才会切换；本卡片的保存按钮只保存唤醒与免打扰设置。</p>}
+    {provider==='api' && activeMode!=='api' && <p className="hint">当前仍使用本机 Codex 订阅。请在下方接口卡片点击「保存并切换到 API 接口」。本卡片只保存复核与工作节奏设置。</p>}
     {provider==='codex' && activeMode==='api' && <div className="alert settings-switch-banner" role="status">
       <span>当前实际生效的仍是 API Key 接口。可直接点击右侧按钮立即切回，或点下方「保存并切回 Codex 订阅」一并保存设置。</span>
       <Button className="primary" onClick={async()=>{await switchToCodex();toast('已切回 Codex 订阅，下次执行生效');}}>立即切回 Codex 订阅</Button>
     </div>}
-    <Form submit={provider==='codex' && activeMode==='api' ? '保存并切回 Codex 订阅' : provider==='api' ? '保存工作节奏设置' : '保存设置'} onSave={async d=>{
+    <Form submit={provider==='codex' && activeMode==='api' ? '保存并切回 Codex 订阅' : provider==='api' ? '保存复核与工作节奏' : '保存设置'} onSave={async d=>{
     if (provider==='codex' && activeMode==='api') await switchToCodex();
     await api('settings',{...draft,model,checkinMinutes:Number(draft.checkinMinutes)});await refresh();
     toast(provider==='codex' && activeMode==='api' ? '已切回 Codex 订阅并保存设置，下次执行生效' : '设置已保存');
   }}>{provider==='codex'&&<><Field label="Codex 模型"><div className="input-action"><select value={custom||!known?'__custom__':model} onChange={e=>{setCustom(e.target.value==='__custom__');if(e.target.value!=='__custom__')setModel(e.target.value);}}><option value="">沿用 Codex 默认模型</option>{models.map(m=>{const id=m.model||m.id;return <option key={id} value={id}>{id}{m.displayName&&m.displayName!==id?` · ${m.displayName}`:''}{m.isDefault?'（默认）':''}</option>;})}<option value="__custom__">手动填写模型 ID…</option></select><Button onClick={async()=>{const result=await api('models',{});await refresh();toast(`已拉取 ${result.models.length} 个模型`);}}><RefreshCw size={16}/>拉取模型</Button></div></Field>
     {(custom||!known)&&<Field label="模型 ID"><input value={model} onChange={e=>setModel(e.target.value)} placeholder="填写模型 ID"/></Field>}</>}
+    <Field label="API 任务结束后复核" hint="使用 API Key 接口时，每次拟好答复后沿用本轮模型额外请求一次。需要查证或纠错时会继续消耗本轮请求额度。">
+      <select value={draft.apiReview || 'off'} onChange={e=>setDraft({...draft,apiReview:e.target.value})}>
+        <option value="off">关闭</option><option value="check">核对结果并修订回复</option><option value="repair">同时自动修正可核实的写入错误</option>
+      </select>
+    </Field>
+    {draft.apiReview==='repair' && <p className="hint">对照原始要求与工具回执。发现错误时，在原授权内查证、修正或撤销。更改记录和未解决的问题可在执行详情查看。</p>}
     <label className="switch-row"><span><strong>自然唤醒</strong><small>Agent 定期看看是否有值得跟进的事情</small></span><input type="checkbox" role="switch" checked={!!draft.checkinEnabled} onChange={e=>setDraft({...draft,checkinEnabled:e.target.checked})}/></label>
     <Field label="唤醒间隔（分钟）" type="number" min="10" max="1440" value={draft.checkinMinutes} onChange={e=>setDraft({...draft,checkinMinutes:e.target.value})} required/>
     {state.foreground?.supported && <><label className="switch-row"><span><strong>感知前台应用</strong><small>匹配应用提醒；自然唤醒时可根据当前进程名查找相关事项。</small></span><input type="checkbox" role="switch" checked={draft.foregroundEnabled !== false} onChange={e=>setDraft({...draft,foregroundEnabled:e.target.checked})}/></label>
@@ -104,7 +109,6 @@ export default function Settings() {
       <small>{state.moraine.dir}</small>
     </section>}
     </div>
-    <div className="settings-category" id="settings-magpie" hidden={section!=='magpie'}><MagpieSettings/></div>
     <div className="settings-category" id="settings-preferences" hidden={section!=='preferences'}><PromptPreferences/></div>
     <div className="settings-category" id="settings-data" hidden={section!=='data'}>
     <RetentionSettings/>

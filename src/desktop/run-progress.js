@@ -94,6 +94,10 @@ function finishProgress(run, status = 'interrupted') {
 }
 function runSummary(run) {
   const { updates, toolDetails, checkAttempts, memoryRecall, fallbackRequest, ...summary } = run;
+  if (run.apiReview) {
+    const { original, ...review } = run.apiReview;
+    summary.apiReview = review;
+  }
   return { ...summary, ...(memoryRecall ? { memoryRecall:{ status:memoryRecall.status, at:memoryRecall.at, error:memoryRecall.error } } : {}), latestUpdate: updates?.at(-1)?.text?.slice(0, 500),
     checkAttemptCount: checkAttempts?.length || 0,
     steps: run.steps?.map(({ input, output, ...step }) => ({ ...step, hasDetails: !!(input || output) })) };

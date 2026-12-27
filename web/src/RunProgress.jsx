@@ -4,10 +4,14 @@ import { api, Badge, Button, useWorkbench } from './shared';
 
 function duration(ms) { if (!Number.isFinite(ms)) return '未知'; const s = Math.max(0, Math.floor(ms/1000)); return s < 60 ? `${s} 秒` : `${Math.floor(s/60)} 分 ${s%60} 秒`; }
 function timestamp(value) { return value ? new Intl.DateTimeFormat('zh-CN',{timeZone:'Asia/Shanghai',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).format(new Date(value)) : '未记录'; }
-const phases = { connecting:'正在连接 Codex',model:'等待 Agent 下一步输出',model_retry:'等待 Codex 服务重试',tool:'正在等待工具返回',browser_wait:'等待另一任务释放浏览器',approval:'等待你的批准或回答',response:'Agent 正在输出',finished:'本轮已结束' };
-export const reviewLabels = { pending:'待 Codex 复核', compliant:'复核合规', violation:'复核发现违规', uncertain:'复核证据不足' };
+const phases = { connecting:'正在连接 Codex',model:'等待 Agent 下一步输出',model_retry:'等待 Codex 服务重试',tool:'正在等待工具返回',browser_wait:'等待另一任务释放浏览器',approval:'等待你的批准或回答',response:'Agent 正在输出',review:'正在复核结果',finished:'本轮已结束' };
+export function chatRunStatus(run) {
+  if (run.cancelRequested) return '正在停止';
+  return ({ connecting:'正在连接', model_retry:'正在重试', browser_wait:'等待浏览器', approval:'等你确认', response:'正在回复', review:'正在复核结果' })[run.progress?.phase] || '正在处理';
+}
+const reviewLabels = { running:'复核中', pass:'复核通过', revise:'已修订', repairing:'正在修正', rechecked:'已完成补查', uncertain:'证据不足', failed:'复核未完成', cancelled:'复核已停止' };
 function ExecutionRoute({ run }) {
-  const route = run.routing, review = run.networkReview, fallback = route?.fallback;
+  const route = run.routing, review = run.apiReview, fallback = route?.fallback;
   if (!route) return null;
   return <>
     <div className="hint">
@@ -17,13 +21,13 @@ function ExecutionRoute({ run }) {
       {fallback && <p>{fallback.to === 'magpie' ? '网络回退' : '交回主模型'} · {timestamp(fallback.at)} · {fallback.reason}</p>}
       {route.requests>0&&<small>{route.selected==='main-api'?'主 API':'Magpie'} 请求 {route.requests} 次{route.usage?.total_tokens?` · 返回用量 ${route.usage.total_tokens} tokens`:''}</small>}
     </div>
-    {review && <div className={review.status==='violation'?'alert error':'hint'}>
+    {review && <div className={['failed','uncertain'].includes(review.status)?'alert error':'hint'}>
       <strong>{reviewLabels[review.status]}</strong>
-      {review.status==='pending' && <p>下次 Codex 成功运行后自动复核，不重做原任务。</p>}
-      {review.lastError && <p>上次复核未完成 · {review.lastError}</p>}
+      {review.tokens>0 && <small> · 复核用量 {review.tokens} tokens</small>}
       {review.at && <small> · {new Date(review.at).toLocaleString('zh-CN')} · {review.model || 'Codex'}</small>}
       {review.reason && <p>{review.reason}</p>}
-      {review.evidence && <p>依据 · {review.evidence}</p>}
+      {review.status==='rechecked' && <p>补查已结束。具体操作和回读内容见下方步骤。</p>}
+      {review.corrections?.map((c,i)=><p key={i}>{c.verified?'回读确认':'未确认'} · {c.kind} · {c.fields.join('、')}</p>)}
     </div>}
   </>;
 }
@@ -49,6 +53,8 @@ export default function RunProgress({ run, expanded = false, showLatestUpdate = 
     <details open={open} onToggle={e=>setOpen(e.currentTarget.open)}><summary>执行详情 · {run.steps?.length||0} 步{run.omittedSteps?`（更早 ${run.omittedSteps} 步已省略）`:''}</summary>
       {error&&<div className="alert error">{error}</div>}
       {detail?<>{detail.detailSource==='codex-session'&&<p className="hint">从本机 Codex 会话补录工具正文，包含 exec / wait 等调用；原步骤保留。</p>}{detail.detailNote&&<p className="hint">{detail.detailNote}</p>}
+        {detail.apiReview?.original&&<details><summary>复核前的答复</summary><pre>{detail.apiReview.original}</pre></details>}
+        {detail.networkReview&&<details><summary>历史网络回退记录</summary><p>{detail.networkReview.reason || detail.networkReview.status}</p></details>}
       {detail.memoryRecall&&<details className="hint"><summary>Moraine 记忆 · {{ready:'已查询',offline:'未连接',failed:'召回失败'}[detail.memoryRecall.status]}</summary>
         <small>{timestamp(detail.memoryRecall.at)}</small>{detail.memoryRecall.error&&<p className="alert error">{detail.memoryRecall.error}</p>}
         <p className="preserve-lines">{detail.memoryRecall.text||'本轮没有提供记忆线索。'}</p>

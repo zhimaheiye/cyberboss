@@ -10,6 +10,14 @@ export default function RetrievalSettings() {
       await action({ action: 'save', enabled: d.get('enabled') === 'on', endpoint: d.get('endpoint'), model: d.get('model'), apiKey: d.get('apiKey'), clearKey: d.get('clearKey') === 'on', dimensions: d.get('dimensions'), chunkSize: Number(d.get('chunkSize')), batchSize: Number(d.get('batchSize')), autoIndex: d.get('autoIndex') === 'on', sources: d.getAll('sources') });
       setKey(k => k + 1); toast('向量设置已保存');
     }}><label className="switch-row"><span><strong>启用向量检索</strong><small>与关键词检索一起使用</small></span><input type="checkbox" name="enabled" role="switch" defaultChecked={data.config.enabled}/></label>
+      {data.localPreset && <div className="actions"><Button onClick={e => {
+        const fields = e.currentTarget.form.elements;
+        fields.namedItem('endpoint').value = data.localPreset.endpoint;
+        fields.namedItem('model').value = data.localPreset.model;
+        fields.namedItem('enabled').checked = true;
+        fields.namedItem('dimensions').value = fields.namedItem('apiKey').value = '';
+        if (fields.namedItem('clearKey')) fields.namedItem('clearKey').checked = true;
+      }}>填入本机 Ollama</Button><small>{data.localPreset.model} · 保存预设会清除本栏原密钥。更换后请更新索引。</small></div>}
       <Field label="接口地址（OpenAI 兼容 embeddings）" name="endpoint" type="url" defaultValue={data.config.endpoint} placeholder="http://127.0.0.1:端口/v1 或完整 /embeddings 地址"/>
       <Field label="向量模型名称" name="model" defaultValue={data.config.model} maxLength={200}/><Field label={data.config.hasKey ? 'API Key（已保存，留空保留）' : 'API Key（本机接口可留空）'} name="apiKey" type="password" autoComplete="new-password"/>
       {data.config.hasKey && <><label className="check"><input name="clearKey" type="checkbox"/>清除已保存密钥</label><p className="hint">更换接口地址时请重新填写密钥，旧密钥不会带到新地址。</p></>}

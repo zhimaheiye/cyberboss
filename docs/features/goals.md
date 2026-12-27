@@ -41,7 +41,7 @@
 ## 实现与保存
 
 - `src/desktop/goals.js` 维护目标版本和引用，使用 OpenTodo 分页和工作台可见性规则。手动和 AI 保存都核对版本。新建待办沿用任务历史与回执处理。
-- `web/src/PageAssistant.jsx` 管理追问、阶段小结和确认。Codex 与 Magpie 在对应回合使用 [追问提示词](../../templates/goal-dialogue.md)。`src/desktop/goal-dialogue.js` 按话题、目标范围和追问编号提取开场、近期问答和最近小结。长文会截取，较早轮次可由 `cb_goals dialogue` 分页回看。追问和小结期间工作台工具只开放目标与待办读取及本组问答回看。
+- `web/src/PageAssistant.jsx` 管理追问、阶段小结和确认。Codex 与 API Key 接口 在对应回合使用 [追问提示词](../../templates/goal-dialogue.md)。`src/desktop/goal-dialogue.js` 按话题、目标范围和追问编号提取开场、近期问答和最近小结。长文会截取，较早轮次可由 `cb_goals dialogue` 分页回看。追问和小结期间工作台工具只开放目标与待办读取及本组问答回看。
 - 问答保存在本机聊天记录中，沿用原有对话和模型配置。个人经历不作为独立档案写入目标。优先级与取舍理由随目标存入 `goals.json`。
 - `web/src/goalBook.js` 按原待办编号计算进度和共用关系。`Goals.jsx` 与 `GoalDialogs.jsx` 提供目标卡、路径、分组和编辑。工作台变更通过状态事件刷新，从其他客户端修改后可点刷新。
 - 目标、步骤、待办编号和待创建步骤的请求标识保存在本机数据目录的 `goals.json`，随 OpenTodo 和其余工作台数据一起私下备份。公开仓库只存通用源码和说明。

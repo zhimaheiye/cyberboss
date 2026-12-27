@@ -26,7 +26,9 @@
 | foreground-links.json、wake-queue.json | 前台应用引用与待执行队列。前者按 source、id 关联，队列由服务独占，切勿重放已产生副作用的动作 |
 | life/ | segments、plans、sleep、examples、undo、tombstones、sources 各为 JSON，observations.jsonl 为采样流水。保留人工标记和删除记录。frames 为加密临时材料，禁止外发。固定来源 vegila、health 由服务配置，旧选择字段忽略 |
 | search/ | settings.json 含接口设置与密钥，vectors.json 为派生索引。批量迁移后可按需在检索设置更新索引，留意所配置接口的数据发送范围 |
-| endpoint.json、opentodo-credentials.json、main-api/、magpie/、*.dpapi | 服务令牌、登录信息或受当前用户保护的材料。只在本机私密保存，换机后可能需要重新授权。endpoint.json 由服务启动生成 |
+| endpoint.json、opentodo-credentials.json、main-api/、旧 magpie/、*.dpapi | 服务令牌、登录信息或受当前用户保护的材料。旧副模型目录已停用，仍可能有密钥。只在本机私密保存，换机后可能需要重新授权。endpoint.json 由服务启动生成 |
+
+`desktop.json` 由服务单写。任务的 `executor` 取 main 或 external，外部负责人在 `externalAgent`。以事项 ID 关联 `workStates` 和 `workEvents`，通过事项详情或 `cb_work externalProgress` 更新，保留版本检查与历史。设置 `settings.apiReview` 控制 API 复核，执行的 `apiReview` 可能含原答复和修正依据，按私密材料备份。撤销用的本轮快照仅存内存，跨进程恢复需使用本机备份或业务系统的历史。迁移前保存原文件，离线回退时一并还原对应版本的工作台数据。
 
 Moraine 长期记忆默认单独在 `data/moraine`。若指定了工作台目录，默认为其下的 `moraine`，可另用 `CYBERBOSS_MORAINE_DIR` 覆盖。主文件为 beta-store.json，写入使用 Moraine 管理接口。Codex 原始会话、系统环境变量、外部 MCP 配置、浏览器状态、外部笔记库、外链文件与其他应用数据库不在本备份内。
 

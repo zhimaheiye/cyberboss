@@ -2,14 +2,16 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AssistantRuntimeProvider, useExternalStoreRuntime, useAuiState, ThreadPrimitive, MessagePrimitive, ComposerPrimitive, ActionBarPrimitive, AttachmentPrimitive, MessageNotSentError } from '@assistant-ui/react';
 import { MarkdownTextPrimitive } from '@assistant-ui/react-markdown';
 import remarkGfm from 'remark-gfm';
-import RunProgress from './RunProgress';
+import RunProgress, { chatRunStatus } from './RunProgress';
 import { pageNames } from './WorkspaceNav';
 import ReminderActions from './ReminderActions';
 import MessageSave from './MessageSave';
 import ImageMaterialActions from './ImageMaterialActions';
 import { safeHref, WorkspaceLink, remarkWorkspaceLinks } from './LocalLinks';
-import { ArrowUp, ArrowDown, Paperclip, Square, Copy, X, Sparkles, Bell, LoaderCircle } from 'lucide-react';
-import { api, Button, Form, Field, fmt, labels, useWorkbench, Empty } from './shared';
+import { ArrowUp, ArrowDown, Paperclip, Square, Copy, X, Sparkles, Bell, LoaderCircle, ChevronRight, ListChecks } from 'lucide-react';
+import { api, Button, Dialog, Form, Field, fmt, labels, useWorkbench, Empty } from './shared';
+
+const OpenRun = React.createContext(null);
 
 function readImage(file) { return new Promise((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(reader.result); reader.onerror = () => reject(new Error('图片读取失败')); reader.readAsDataURL(file); }); }
 function createAttachmentAdapter(toast) { return {
@@ -30,7 +32,7 @@ function convertMessage(message) {
     content: [{ type: 'text', text: message.text || '' }], createdAt: new Date(message.createdAt),
     ...(message.role !== 'user' ? { status: message.streaming ? { type: 'running' } : { type: 'complete', reason: 'stop' } } : {}),
     attachments: message.role === 'user' ? (message.images || []).filter(i=>!i.expiredAt).map(image => ({ id: image.id, name: image.name, type: 'image', status: { type: 'complete' }, content: [{ type: 'image', image: `/api/chat-image?id=${encodeURIComponent(image.id)}` }] })) : [],
-    metadata: { custom: { kind: message.kind, delivery: message.delivery, streaming: message.streaming } },
+    metadata: { custom: { kind: message.kind, delivery: message.delivery, streaming: message.streaming, runId:message.runId } },
   };
 }
 function ImageAttachment({ removable = false }) {
@@ -50,26 +52,30 @@ function QueueSend({ runtime }) {
 function Message() {
   const message = useAuiState(s => s.message);
   const {state}=useWorkbench();
-  const [showRun,setShowRun]=useState(false);
+  const openRun = React.useContext(OpenRun);
+  // The thread already shows one live status below the messages.
+  if (message.metadata.isOptimistic) return null;
   const original=state.messages.find(m=>m.id===message.id);
-  const run=state.runs.find(r=>r.queueId===message.id);
   const user = message.role === 'user', meta = message.metadata.custom || {};
-  const name = user ? '你' : meta.kind === 'proactive' ? '主动消息' : meta.kind === 'reminder' ? '到点提醒' : meta.kind === 'error' ? '运行提示' : original?.viaMagpie ? 'CyberBoss · Magpie 接手' : 'CyberBoss';
+  const notice = ['proactive','reminder'].includes(meta.kind);
+  const name = { proactive:'主动消息', reminder:'到点提醒', error:'运行提示' }[meta.kind];
   if(meta.kind==='topic')return <MessagePrimitive.Root className="topic-divider" id={`message-${message.id}`}>新话题 · {fmt(message.createdAt)}</MessagePrimitive.Root>;
   return <MessagePrimitive.Root className={`chat-message ${user ? 'from-user' : 'from-agent'} ${meta.kind || ''}`} id={`message-${message.id}`}>
-    {!user && <div className="message-avatar">{['proactive','reminder'].includes(meta.kind) ? <Bell size={17}/> : <Sparkles size={17}/>}</div>}
-    <div className="message-content"><div className="message-meta"><strong>{name}</strong><time>{fmt(message.createdAt)}</time>
-      {original?.pageContext && <small>{original.pageContext.page === 'checklists' ? '清单革命' : pageNames.get(original.pageContext.page)}{original.pageContext.habitTitle && ' · ' + original.pageContext.habitTitle}</small>}
-    </div>
-      <div className="message-bubble"><MessagePrimitive.Parts components={{ Text: Markdown }}/><div className="attachments"><MessagePrimitive.Attachments components={{ Attachment: ImageAttachment }}/></div>
-        {meta.streaming && !message.content.some(p => p.type === 'text' && p.text) && <div className="thinking" role="status"><span/><span/><span/>正在思考…</div>}
+    <div className="message-content">
+      {name && <div className="message-meta">{notice && <Bell size={14}/>}<strong>{name}</strong><time>{fmt(message.createdAt)}</time></div>}
+      <div className="message-bubble">
+        {original?.pageContext && <small className="message-context">{original.pageContext.page === 'checklists' ? '清单革命' : pageNames.get(original.pageContext.page)}{original.pageContext.habitTitle && ' · ' + original.pageContext.habitTitle}</small>}
+        <MessagePrimitive.Parts components={{ Text: Markdown }}/><div className="attachments"><MessagePrimitive.Attachments components={{ Attachment: ImageAttachment }}/></div>
       </div>
-      {run&&run.status!=='running'&&<><Button className="text-button" onClick={()=>setShowRun(!showRun)}>{showRun?'收起':'查看'}执行过程 · {run.steps?.length||0} 步</Button>{showRun&&<RunProgress run={run} expanded showLatestUpdate={false}/>}</>}
-      {meta.delivery && <small className="delivery">{meta.delivery}</small>}
       {user && original?.images?.length>0 && <ImageMaterialActions message={original}/>}
-      {original&&['proactive','reminder'].includes(meta.kind)&&<ReminderActions message={original}/>}
-      {!meta.streaming && original && (original.text || original.images?.some(i=>!i.expiredAt)) && <MessageSave message={original}/>}
-      {!meta.streaming && <ActionBarPrimitive.Root className="message-actions"><ActionBarPrimitive.Copy className="icon-button" title="复制消息" aria-label="复制消息"><Copy size={14}/></ActionBarPrimitive.Copy></ActionBarPrimitive.Root>}
+      {original && notice && <ReminderActions message={original}/>}
+      {!meta.streaming && <div className="message-actions">
+        {meta.delivery && <small className="delivery">{meta.delivery}</small>}
+        <ActionBarPrimitive.Root><ActionBarPrimitive.Copy className="icon-button" title="复制消息" aria-label="复制消息"><Copy size={15}/></ActionBarPrimitive.Copy></ActionBarPrimitive.Root>
+        {original && (original.text || original.images?.some(i=>!i.expiredAt)) && <MessageSave message={original}/>}
+        {meta.runId && <button type="button" className="icon-button" onClick={()=>openRun(meta.runId)} aria-haspopup="dialog" title="查看执行详情" aria-label="查看执行详情"><ListChecks size={16}/></button>}
+        {!name && <time>{fmt(message.createdAt)}</time>}
+      </div>}
     </div>
   </MessagePrimitive.Root>;
 }
@@ -88,6 +94,9 @@ export default function Chat({ active }) {
   const { state, connected, refresh, toast, draft, clearDraft, messageFocus } = useWorkbench();
   const [sending, setSending] = useState(false), [stopping, setStopping] = useState(false);
   const [filter,setFilter]=useState('all');
+  const [detailId,setDetailId]=useState(null);
+  const detail = detailId && state.runs.find(r=>r.id===detailId);
+  useEffect(()=>{ if(!active) setDetailId(null); },[active]);
   useEffect(()=>{
     if(!messageFocus)return;
     setFilter('all');
@@ -98,11 +107,17 @@ export default function Chat({ active }) {
   const activeRun = state.runs.findLast(r => r.status === 'running' && !r.background);
   const running = sending || state.pendingChats.length > 0 || (state.agent.busy && !state.agent.background);
   const messages = useMemo(() => {
+    const runs = new Map(state.runs.filter(r=>!r.background && r.status!=='running').map(r=>[r.queueId,r]));
+    const replied = new Set(state.messages.map(m=>m.replyTo).filter(Boolean));
     const items = state.messages.filter(m=>filter==='all'||(filter==='notices'?['proactive','reminder'].includes(m.kind):!['proactive','reminder'].includes(m.kind))).map(message => {
-      const run = state.runs.find(r => r.queueId === message.id);
-      return { ...message, delivery: state.pendingChats.includes(message.id) ? '排队中' : run ? labels[run.status] || run.status : '' };
+      // Keep failed or interrupted turns inspectable even when there was no reply.
+      const run = runs.get(message.replyTo || message.id);
+      const showRun = run && (message.replyTo || !replied.has(message.id));
+      const delivery = state.pendingChats.includes(message.id) ? '排队中' : run && run.status!=='completed' && showRun ? labels[run.status] || run.status : '';
+      return { ...message, delivery, runId: showRun ? run.id : undefined };
     });
-    if (filter!=='notices' && state.agent.busy && !state.agent.background) items.push({ id:`stream-${state.agent.startedAt}`, role:'assistant', text:state.agent.text || activeRun?.latestUpdate, createdAt:state.agent.startedAt, streaming:true });
+    const text = state.agent.text || activeRun?.latestUpdate;
+    if (filter!=='notices' && text && state.agent.busy && !state.agent.background) items.push({ id:`stream-${state.agent.startedAt}`, role:'assistant', text, createdAt:state.agent.startedAt, streaming:true });
     return items;
   }, [state.messages, state.runs, state.pendingChats, state.agent, activeRun,filter]);
   const adapter = useMemo(() => createAttachmentAdapter(toast), [toast]);
@@ -136,23 +151,30 @@ export default function Chat({ active }) {
         <Button disabled={running} onClick={async()=>{await api('chat/new-topic',{});setFilter('chat');await refresh();toast('已开启新话题');}}>新话题</Button></div>
       <ThreadPrimitive.Viewport className="thread-viewport">
         {!messages.length && (filter==='notices' ? <Empty title="暂无提醒"/> : <div className="chat-welcome"><div className="welcome-icon"><Sparkles size={28}/></div><h2>和工作台对话</h2><div className="suggestions">{['看看最近还有什么没做的事','帮我安排接下来的一小时','帮我记住一件事'].map(text => <button key={text} className="secondary" onClick={() => runtime.thread.composer.setText(text)}>{text}</button>)}</div></div>)}
-        <ThreadPrimitive.Messages components={{ UserMessage:Message, AssistantMessage:Message, SystemMessage:Message }}/>
-        {sending && <p className="chat-progress"><LoaderCircle size={16} className="spin"/>正在发送…</p>}
-        {!sending && state.pendingChats.length > 0 && <p className="chat-progress"><LoaderCircle size={16} className="spin"/>消息已收到，正在等待执行</p>}
-        {activeRun && <RunProgress run={activeRun} showLatestUpdate={false}/>}
+        <OpenRun.Provider value={setDetailId}><ThreadPrimitive.Messages components={{ UserMessage:Message, AssistantMessage:Message, SystemMessage:Message }}/></OpenRun.Provider>
+        {filter!=='notices' && (activeRun
+          ? <button type="button" className="text-button chat-progress" onClick={()=>setDetailId(activeRun.id)} aria-haspopup="dialog" title="查看执行详情">
+              <LoaderCircle size={15} className="spin"/><span role="status">{chatRunStatus(activeRun)}</span><ChevronRight size={14}/>
+            </button>
+          : sending && <p className="chat-progress" role="status"><LoaderCircle size={15} className="spin"/>正在发送…</p>)}
         {state.agent.approvals.map(a => <Approval key={a.requestId} approval={a}/>)}
       </ThreadPrimitive.Viewport>
       <div className="composer-dock"><ThreadPrimitive.ScrollToBottom className="scroll-latest secondary" aria-label="回到最新消息"><ArrowDown size={16}/>最新消息</ThreadPrimitive.ScrollToBottom>
         <ComposerPrimitive.Root className="composer"><ComposerPrimitive.AttachmentDropzone className="composer-dropzone">
           <div className="attachments"><ComposerPrimitive.Attachments components={{ Attachment:DraftAttachment }}/></div>
-          <ComposerPrimitive.Input className="composer-input" placeholder={running?'可以继续发送，消息会依次处理…':'发消息，或粘贴、拖入截图…'} aria-label="消息内容" rows={1} maxRows={8} maxLength={50000} submitMode="enter"
+          <ComposerPrimitive.Input className="composer-input" placeholder={running?'可以继续发送，消息会依次处理…':'发消息，或粘贴、拖入截图…'} title="Enter 发送 · Shift+Enter 换行" aria-label="消息内容" rows={1} maxRows={8} maxLength={50000} submitMode="enter"
             onKeyDown={e=>{if(running&&e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing&&e.keyCode!==229){e.preventDefault();runtime.thread.composer.send();}}}/>
-          <div className="composer-actions"><ComposerPrimitive.AddAttachment className="icon-button" title="添加图片" aria-label="添加图片"><Paperclip size={19}/></ComposerPrimitive.AddAttachment><small>Enter 发送 · Shift+Enter 换行</small><span className="spacer"/>
+          <div className="composer-actions"><ComposerPrimitive.AddAttachment className="icon-button" title="添加 PNG、JPEG 或 WebP 图片" aria-label="添加图片"><Paperclip size={19}/></ComposerPrimitive.AddAttachment><span className="spacer"/>
             {running && <ComposerPrimitive.Cancel className="secondary" disabled={sending || stopping} aria-label="停止回复和排队消息" title="停止回复和排队消息">{stopping ? <LoaderCircle size={18} className="spin"/> : <Square size={16}/>}停止</ComposerPrimitive.Cancel>}
             {running ? <QueueSend runtime={runtime}/> : <ComposerPrimitive.Send className="send-button" aria-label="发送消息" title="发送消息"><ArrowUp size={20}/></ComposerPrimitive.Send>}
           </div>
-        </ComposerPrimitive.AttachmentDropzone></ComposerPrimitive.Root><p className="composer-caption">{!connected ? '本机服务未连接，草稿保留在当前页面' : state.agent.background ? '后台任务继续运行，可以在这里对话' : '图片与对话保存在这台电脑 · 支持 PNG / JPEG / WebP'}</p>
+        </ComposerPrimitive.AttachmentDropzone></ComposerPrimitive.Root>
+        {!connected && <p className="composer-caption">本机服务未连接，草稿保留在当前页面</p>}
       </div>
     </ThreadPrimitive.Root></AssistantRuntimeProvider>
+    {detail && <Dialog title="执行详情" wide onClose={()=>setDetailId(null)}>
+      {(detail.error || detail.note) && <p>{detail.error || detail.note}</p>}
+      <RunProgress run={detail} expanded/>
+    </Dialog>}
   </div>;
 }

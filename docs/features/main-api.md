@@ -1,28 +1,19 @@
-# 主 API 切换：Codex 订阅与 API Key 接口
+# 主 API 与事项归属
 
-## 用户目标
+「设置 → 主 API 与唤醒」提供 Codex 订阅和兼容 OpenAI Chat Completions 的 API Key 接口两种方式。一次只选一种。聊天、自然唤醒、后台作业、监控、机会式事项和安排建议共用此选择。运行中不能更换渠道、密钥或模型。失败时保留执行记录，工作台不会委派另一模型。
 
-工作台主对话、自然唤醒和默认托管事项原本只能依赖本机 Codex 的 ChatGPT 订阅。现在可以在设置中切换到自备的 API Key + 接口地址，调用其他兼容 OpenAI Chat Completions 的模型；两套方式可随时来回切换，不必重装或清空既有记录。
+## 接口设置
 
-## 已确定行为
+1. 输入根地址、`/v1`、`/v1/models` 或 `/v1/chat/completions` 地址。OpenRouter 自动使用 `/api/v1`。地址不能携带凭据或查询参数。
+2. 录入密钥，免鉴权的本机服务可留空。新密钥优先于清除选项。更换地址时旧密钥不会自动跟随。拉取模型只读取目录，允许搜索模型 ID、显示名或直接填写自定义 ID。
+3. 保存接口并切换。工作节奏和复核在上方表单单独保存。切回订阅保留本机接口配置。密钥存放在本机 `main-api/settings.json`，不会回显。
 
-- 「设置 → 主 API 与唤醒」顶部提供「Codex 订阅」和「API Key + 接口地址」两种方式。切回 Codex 时，在「Codex 订阅」视图的提示条内直接提供「立即切回 Codex 订阅」按钮，且表单提交按钮同步变为「保存并切回 Codex 订阅」；选择「API Key + 接口地址」时，明确区分上方工作节奏表单与下方 API 接口切换表单。执行中的回合不受影响。
-- API 方式填写接口地址、可选 API Key 和主模型，并可调每轮模型请求次数（默认 12，上限 30）与单次输出上限（默认 4096 tokens）。「拉取模型」使用当前表单中的地址与密钥读取模型目录，不调用生成模型。模型选择器（主 API、Magpie、网络回退、托管事项共用）支持按模型 ID 或显示名称多关键词实时搜索和直接输入自定义 ID，统一以模型 ID 作为主显示名（显示名称仅作副标题），避免选中保存后名称跳变。
-- 地址支持服务根地址或 `/v1`、`/v1/models`、`/v1/chat/completions` 形式；统一归一化到 `/v1`（OpenRouter 自动归一化到 `/api/v1`）。不接受带凭据或查询参数的地址。本机服务无需鉴权时可留空密钥。更换密钥直接输入新值即可覆盖，勾选「清除密钥」与输入新密钥互斥。
-- 兼容 `/models` 与 `/chat/completions`（含 function tools 的串行工具回合）。主 API 使用工作台现有 MCP 工具集（不含 `cb_delegate`），与 Codex 模式共用同一份待办、事项、笔记与执行记录；不含 Codex 独有的本地 MCP、通用命令行、本地文件权限和 Moraine 记忆工具。
-- 带图聊天需要所选模型支持图片输入；图片以 OpenAI `image_url` data URI 发送。后台事项沿用 JSON action 协议，超时和请求次数上限沿用设置。
-- 切换方式时保留已填的接口、密钥与模型，方便再次切回。执行进行中不允许切换；密钥只保存在本机数据目录，不回显、不放入模型上下文，错误与工具日志做遮盖。
-- 托管事项的「交给谁执行」仍包含主 Agent、自动与 Magpie；主 Agent 跟随当前主 API 选择。Codex 网络故障回退与恢复复核只在主 API 为 Codex 订阅时生效。
+API Key 模式按轮串行调用工作台工具，默认最多 12 次执行请求，上限 30 次，单次默认输出 4096 tokens。任务材料和实际使用的工具结果会发给该接口，带图聊天需支持图片输入。此模式仅提供工作台 function tools。Codex 订阅另有自身的 MCP、命令行和 Moraine 权限。
 
-## 实现位置
+API Key 模式默认开启[任务复核](api-review.md)。同一接口另发一次独立的核对请求，补查使用剩余执行次数。订阅模式沿用 Codex 会话，不调用此接口复核。
 
-- `src/desktop/main-api.js`：主 API 配置、版本校验、模型目录与生成请求。
-- `src/desktop/openai-client.js`：与 Magpie 共用的 OpenAI 兼容地址归一化、请求与补全逻辑。
-- `src/desktop/magpie-agent.js`：通用 API 工具回合执行器；`main: true` 时使用主 API 配置与完整工作台工具集，保留副 API 的受限模式。
-- `src/desktop/agent-pool.js`：按主 API 模式选择执行器，记录 `routing.selected = main-api`，并统一管理模型列表、停止与视图。
-- `src/desktop/app.js`、`src/desktop/server.js`：状态输出、`/api/main-api` 读写接口与执行生命周期。
-- `web/src/MainApiSettings.jsx`、`web/src/Settings.jsx`：设置页切换与表单；`web/src/Jobs.jsx`、`web/src/RunProgress.jsx`、`web/src/MagpieSettings.jsx`、`web/src/StartActions.jsx` 同步展示主 Agent 名称。
+## 事项迁移
 
-## 历史与未验证范围
+原自动和主执行者统一为 main，保留状态、定时和下次运行时间。旧数据若强制指定已停用的副模型，转为 external 仅跟踪，以免默默换用其他渠道。到点提醒由本地时钟直接发送。其他事项由用户手动选择「外部 Agent 跟踪」，详见[进展登记和事件处理](continuous-work.md)。历史路由仍可在旧执行详情查看。
 
-2026-12-25 接入主 API 切换。已用本机 mock OpenAI 兼容接口验证配置保存、地址归一化、密钥不回显、模型目录拉取、工具调用回合与 AgentPool 路由；已检查后端 JS 语法与前端 JSX 转换。未在工作台重启加载，未运行项目测试、构建或浏览器交互验收，未调用真实第三方模型。实际模型兼容性、图片输入、工具调用稳定性、取消与长任务行为待实机验收。
+实现入口为 `src/desktop/main-api.js`、`openai-client.js`、`agent-pool.js`、`api-agent.js`、`jobs.js` 和 `work-state.js`。前端见 `MainApiSettings.jsx`、`ApiModelField.jsx`、`Settings.jsx`、`Jobs.jsx` 和 `WorkDetail.jsx`。

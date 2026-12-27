@@ -2,6 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const { writeJson } = require('./store');
 const { SearchSources, SOURCES, hash } = require('./search-sources');
+const embedding = { endpoint: 'http://127.0.0.1:11434/v1', model: 'qwen3-embedding:0.6b' };
 const defaults = () => ({ version: 1, enabled: false, endpoint: '', model: '', apiKey: '', dimensions: null,
   chunkSize: 1600, batchSize: 8, autoIndex: true, sources: SOURCES.filter(source => !['habit', 'decision-matrix', 'panel', 'checklist', 'resource'].includes(source)) });
 const signature = c => hash(JSON.stringify([c.endpoint, c.model, c.dimensions, c.chunkSize]));
@@ -43,7 +44,7 @@ class Retrieval {
     if (signature(c) === this.index.signature) for (const row of Object.values(this.index.rows)) {
       const source = row.ref.split(':')[0]; chunksBySource[source] = (chunksBySource[source] || 0) + 1;
     }
-    return { config: { ...publicConfig, hasKey: !!apiKey }, sources: SOURCES, ...this.progress,
+    return { config: { ...publicConfig, hasKey: !!apiKey }, localPreset: embedding, sources: SOURCES, ...this.progress,
       chunksBySource,
       indexedChunks: signature(c) === this.index.signature ? Object.keys(this.index.rows).length : 0,
       indexCompatible: signature(c) === this.index.signature, indexedAt: this.index.updatedAt };

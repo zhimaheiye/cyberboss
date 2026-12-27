@@ -1,7 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import RunProgress, { reviewLabels } from './RunProgress';
+import RunProgress from './RunProgress';
 import WorkDetail, { Decision } from './WorkDetail';
-import { MagpieModelField } from './MagpieSettings';
 import { canHandleToday } from './HandledToday';
 import JobActions from './JobActions';
 import { SearchDialog } from './Search';
@@ -82,7 +81,7 @@ function ScheduleFields({ fields, setFields, onPresetChange }) {
 
 export function JobEditor({ job, close, taskTitle }) {
   const { state, tasks, refresh, toast }=useWorkbench();
-  const [executor,setExecutor]=useState(job.executor||'codex'),[magpieModel,setMagpieModel]=useState(job.magpieModel||''),[models,setModels]=useState(state.magpie?.models||[]);
+  const [executor,setExecutor]=useState(job.executor==='external'?'external':'main');
   const [initialFields] = useState(() => initialScheduleFields(job));
   const [fields, setFields] = useState(initialFields);
   const [kind, setKind] = useState(job.kind || 'watch');
@@ -111,6 +110,7 @@ export function JobEditor({ job, close, taskTitle }) {
   const [gap,setGap]=useState(job.minimumGapMinutes??1440);
   const [cadence,setCadence]=useState(job.notificationCadence || (Number(job.minimumGapMinutes ?? 1440) === 1440 ? 'daily' : 'interval'));
   const reminder = kind === 'reminder';
+  const external = !reminder && executor === 'external';
   const changeKind = value => {
     setKind(value);
     if (!job.id && !statusEdited.current) setStatus(value === 'reminder' ? 'active' : 'draft');
@@ -124,10 +124,10 @@ export function JobEditor({ job, close, taskTitle }) {
   };
   const taskReminder = !!taskTitle && reminder;
   return <Dialog title={taskReminder ? (job.id ? '编辑到点提醒' : '添加到点提醒') : job.id?'编辑托管事项':'新建托管事项'} onClose={close} wide><Form submit={taskReminder?'保存提醒':'保存'} onSave={async d=>{
-    const schedule = fields === initialFields && job.schedule ? job.schedule : buildSchedule(fields);
+    const schedule = external ? job.schedule || {type:'manual'} : fields === initialFields && job.schedule ? job.schedule : buildSchedule(fields);
     const minimumGapMinutes = reminder && (gap === '' || !Number.isFinite(Number(gap)) || Number(gap) < 0) ? job.minimumGapMinutes ?? 1440 : Number(gap);
     const advanced = taskReminder ? {} : Object.fromEntries(['contexts','todoVisibility','timezone','activeFrom','activeUntil','suppressUntil'].map(key=>[key,d.get(key)]));
-    await api('jobs/save',{...job,...advanced,executor,magpieModel,title:d.get('title'),kind,status,instructions,notificationText,taskId:taskId.trim(),schedule,
+    await api('jobs/save',{...job,...advanced,executor:external?'external':'main',externalAgent:d.get('externalAgent') ?? job.externalAgent,title:d.get('title'),kind,status,instructions,notificationText,taskId:taskId.trim(),schedule,
       onlyIfTaskOpen:!!taskId.trim() && reminder && schedule.type==='once' && onlyIfOpen, notificationCadence:cadence,minimumGapMinutes});
     await refresh(); toast(taskReminder ? '到点提醒已保存' : '托管事项已保存'); close();
   }}>
@@ -144,10 +144,10 @@ export function JobEditor({ job, close, taskTitle }) {
       <div className="actions"><Button onClick={() => setChoosingTask(true)}><Search size={15}/>{taskId ? '更换待办' : '选择待办'}</Button>
         {taskId && <Button className="text-button" onClick={() => bindTask('')}>解除关联</Button>}</div>
     </div>}
-    {!reminder&&<div className="form-section"><h3>交给谁执行</h3><Field label="执行方式"><select value={executor} onChange={e=>setExecutor(e.target.value)}><option value="codex">{state.mainApi?.mode==='api'?'主 API · 主 Agent':'Codex · 主 Agent'}</option><option value="auto">自动 · 技能可复用时优先 Magpie</option><option value="magpie">Magpie · 指定 API 模型</option></select></Field>
-      {executor!=='codex'&&<><MagpieModelField model={magpieModel} onChange={setMagpieModel} models={models} allowDefault defaultModel={state.magpie?.model}/><Button onClick={async()=>{const r=await api('magpie',{action:'models'});setModels(r.models);await refresh();toast(`已拉取 ${r.models.length} 个模型`);}}>拉取 Magpie 模型</Button>{!state.magpie?.enabled&&<p className="hint">Magpie 尚未启用，请先到设置页选择默认模型并启用；当前执行仍使用主 Agent。</p>}<p className="hint">Magpie 使用工作台工具；需要主 Agent 的独有 MCP 或本地系统操作时交回主 Agent。自动模式按技能状态分配，不额外消耗模型来决定分配。</p></>}
+    {!reminder&&<div className="form-section"><Field label="执行方式"><select value={executor} onChange={e=>setExecutor(e.target.value)}><option value="main">工作台主 API · {state.mainApi?.mode==='api'?state.mainApi.model:'Codex'}</option><option value="external">外部 Agent 跟踪</option></select></Field>
+      {external&&<Field label="外部 Agent 名称或任务链接" name="externalAgent" defaultValue={job.externalAgent||''} maxLength={200} hint="仅登记任务和进展，不派发指令。原排期保留，切回主 API 后才生效。"/>}
     </div>}
-    <div className="form-section">
+    {!external&&<div className="form-section">
       <h3>运行时间</h3>
       <ScheduleFields fields={fields} setFields={setFields} onPresetChange={changePreset}/>
       {reminder && taskId.trim() && fields.preset==='once' && !listedTask?.recurrence &&
@@ -156,7 +156,7 @@ export function JobEditor({ job, close, taskTitle }) {
         <Field label="主动提醒频率"><select value={cadence} onChange={e=>setCadence(e.target.value)}><option value="daily">每天最多一次（按事项时区）</option><option value="interval">按间隔控制</option></select></Field>
         {cadence==='interval'&&<Field label="最小间隔（分钟）"><input type="number" min="0" value={gap} onChange={e=>setGap(e.target.value)} required/></Field>}
       </>}
-    </div>
+    </div>}
     {taskReminder && <details className="advanced" open={status !== 'active' || undefined}><summary>提醒名称与状态</summary>
       <Field label="提醒名称" name="title" defaultValue={job.title||taskTitle} required maxLength={300}/>
       <Field label="提醒状态"><select value={status} onChange={e=>setStatus(e.target.value)}>{['draft','active','paused','blocked','done'].map(key=><option key={key} value={key}>{labels[key]}</option>)}</select></Field>
@@ -214,7 +214,7 @@ function RunEntry({run,title}) {
   const [open,setOpen]=useState(false);
   return <details className="job-run-entry" onToggle={event=>setOpen(event.currentTarget.open)}>
     <summary><Badge value={run.status}/><span><strong>{title}</strong>
-      {run.networkReview&&<small className={run.networkReview.status==='violation'?'job-run-error':''}>Magpie 接手 · {reviewLabels[run.networkReview.status]}</small>}
+      {run.apiReview && <small>复核 · {run.apiReview.reason || '处理中'}</small>}
       {run.error && <small className="job-run-error">{run.error}</small>}</span>
       <small>{fmt(run.createdAt)}{run.action==='silent'?' · 静默':''}</small><ChevronRight size={15}/></summary>
     {open && <div className="job-run-body">{(run.error||run.note)&&<p>{run.error||run.note}</p>}<Decision value={run.notificationDecision}/><RunProgress run={run} expanded/></div>}
@@ -228,7 +228,8 @@ function JobRow({job,work,open}) {
       <AskAbout id={job.id} title={job.title}/>
       <small>{labels[job.kind]}</small></div>
     {instructions && <p className="line-clamp job-instructions">{instructions}</p>}
-    <div className="job-time"><Clock3 size={14}/><span>{job.nextRunAt?`下次 ${fmt(job.nextRunAt)}`:'手动或事件触发'}{job.verificationRetry?.at?` · 核验重试 ${fmt(job.verificationRetry.at)}`:''}{Date.parse(job.suppressUntil)>Date.now()?` · 静默至 ${fmt(job.suppressUntil)}`:''}</span></div>
+    {job.executor==='external' ? <p>外部 Agent 跟踪 · {job.externalAgent || '未填写负责人'} · {labels[work?.externalStatus] || '等待进展'}</p>
+      : <div className="job-time"><Clock3 size={14}/><span>{job.nextRunAt?`下次 ${fmt(job.nextRunAt)}`:'手动或事件触发'}{job.verificationRetry?.at?` · 核验重试 ${fmt(job.verificationRetry.at)}`:''}{Date.parse(job.suppressUntil)>Date.now()?` · 静默至 ${fmt(job.suppressUntil)}`:''}</span></div>}
     {work?.summary&&<p className="line-clamp job-summary">{work.summary}</p>}
     {job.lastError&&<div className="alert error">{job.lastError}</div>}
     {work?.needsUser&&<p className="hint">需要你处理 · {work.waitingFor}</p>}

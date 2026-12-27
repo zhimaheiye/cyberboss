@@ -58,12 +58,13 @@ class WorkState {
     for (const id of ids) {
       const duplicate = this.store.data.workEvents.find(e => e.jobId === id && e.source === source && e.key === key);
       if (duplicate) { result.push({ id: duplicate.id, duplicate: true }); continue; }
-      result.push(this.store.add('workEvents', { jobId: id, kind: 'input', actor, source: text(source, 300), key: text(key, 300), data: JSON.parse(payload), delivery: 'pending' }));
+      const delivery = this.job(id).executor === 'external' ? 'recorded' : 'pending';
+      result.push(this.store.add('workEvents', { jobId: id, kind: 'input', actor, source: text(source, 300), key: text(key, 300), data: JSON.parse(payload), delivery }));
     }
     this.app.changed(); return result;
   }
   async subscribe(args, actor) {
-    this.job(args.jobId);
+    if (this.job(args.jobId).executor === 'external') throw new Error('外部 Agent 跟踪期间不启用唤醒来源');
     const subscriptions = this.store.data.workSubscriptions;
     const old = args.id ? subscriptions.find(s => s.id === args.id && s.jobId === args.jobId) : null;
     if (args.id && !old) throw new Error('订阅不存在');
@@ -102,11 +103,11 @@ class WorkState {
         this.lastPoll = Date.now();
         for (const s of [...this.store.data.workSubscriptions]) {
           if (this.app.stopped) return;
-          if (!s.enabled || s.kind === 'event' || this.job(s.jobId).status === 'done') continue;
+          if (!s.enabled || s.kind === 'event' || this.job(s.jobId).status === 'done' || this.job(s.jobId).executor === 'external') continue;
           try {
             const doc = await this.readSource(s);
             if (this.app.stopped) return;
-            if (!this.store.data.workSubscriptions.includes(s)) continue;
+            if (!this.store.data.workSubscriptions.includes(s) || this.job(s.jobId).executor === 'external') continue;
             if (s.fingerprint && s.fingerprint !== doc.hash) this.emit({ jobId: s.jobId, source: `subscription:${s.id}`,
               key: crypto.randomUUID(), data: { source: s.target, title: doc.title, previousHash: s.fingerprint,
                 hash: doc.hash, excerpt: doc.text.slice(0, 12000), condition: s.condition } }, 'source');
@@ -118,7 +119,7 @@ class WorkState {
       for (const job of this.store.data.jobs) {
         if (this.app.stopped) return;
         const pending = this.pending(job.id);
-        if (!pending.length || job.status !== 'active') continue;
+        if (!pending.length || job.status !== 'active' || job.executor === 'external') continue;
         if (job.verificationRetry?.at && Date.parse(job.verificationRetry.at) > Date.now()) continue;
         try {
           const result = this.app.runJob(job.id, pending[0]);
@@ -149,6 +150,19 @@ class WorkState {
   async invoke(args, actor = 'agent') {
     const id = args.jobId || (actor === 'agent' ? currentRun(this.store)?.jobId : null);
     if (args.action === 'read') return this.view(id);
+    if (args.action === 'externalProgress') {
+      const job = this.job(id), old = this.state(id);
+      if (job.executor !== 'external' || args.jobVersion !== job.version || args.expectedVersion !== old.version) throw new Error('事项或进度已变化，请重新读取');
+      const summary = text(args.text), status = args.status;
+      if (!summary || !['waiting','running','blocked','completed','failed'].includes(status)) throw new Error('请填写外部执行状态与摘要');
+      const progress = { ...old, summary, externalStatus: status, externalAgent: job.externalAgent, updatedAt: now(),
+        version: old.version + 1, nextStep: text(args.nextStep), lastError: status === 'failed' ? summary : '',
+        needsUser: status === 'blocked', waitingFor: status === 'blocked' ? summary : '' };
+      this.store.data.workStates[id] = progress;
+      this.store.add('workEvents', { jobId: id, kind: 'progress', actor, progress });
+      this.app.changed();
+      return progress;
+    }
     if (args.action === 'report') { if (actor !== 'agent') throw new Error('进展由执行过程记录；补充说明请使用输入框'); return this.report({ ...args, jobId: id }); }
     if (args.action === 'subscribe') return this.subscribe({ ...args, jobId: id }, actor);
     if (args.action === 'input') {

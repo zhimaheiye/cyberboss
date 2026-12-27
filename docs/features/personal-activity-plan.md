@@ -2,7 +2,7 @@
 
 状态：第一版源码已实现（2026-12-27），待重启工作台并实机验证（未运行测试、构建、语法检查或浏览器验收）。由 Windows 工作台在后台汇合本机观察、Veglia 多设备活动、华为运动健康睡眠和用户口述，自动写入现有生活时间线。不需要打开页面、手动写日志或关联待办。没有每日审核、额外全天回顾或弹窗提醒。
 
-已落地模块：`src/desktop/activity-capture.ps1`、`activity-capture.js`、`activity-vision.js`、`life-log.js`、`mcp-http.js`、`life-sources.js`、`web/src/LifeTimeline.jsx`，并接入 `app.js`、`server.js`、`tools.js`（`cb_life`）、`magpie-agent.js`、`templates/desktop-instructions.md`、`web/src/Records.jsx`、`web/views.css`、`web/sw.js`（`v17`）。本机识图与叙述固定使用 Ollama `qwen3-vl:4b-instruct`，外部 AI 不接收活动数据。待下次启动后确认固定来源同步结果
+已落地模块：`src/desktop/activity-capture.ps1`、`activity-capture.js`、`activity-vision.js`、`life-log.js`、`mcp-http.js`、`life-sources.js`、`web/src/LifeTimeline.jsx`，并接入 `app.js`、`server.js`、`tools.js`（`cb_life`）、`api-agent.js`、`templates/desktop-instructions.md`、`web/src/Records.jsx`、`web/views.css`、`web/sw.js`（`v17`）。本机识图与叙述固定使用 Ollama `qwen3-vl:4b-instruct`，外部 AI 不接收活动数据。待下次启动后确认固定来源同步结果
 
 ## 用户实际看到什么
 

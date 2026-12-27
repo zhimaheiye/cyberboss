@@ -60,8 +60,31 @@ function notificationAllowed(job, now = Date.now()) {
 }
 
 class JobService {
-  constructor(store) { this.store = store; }
+  constructor(store) {
+    this.store = store;
+    let migrated = false;
+    for (const job of this.list()) {
+      if (job.executor === 'magpie' && job.kind !== 'reminder') { job.executor = 'external'; migrated = true; }
+      if (job.executor !== 'external' && job.executor !== 'main') { job.executor = 'main'; migrated = true; }
+      if (job.executor === 'external' && this.trackOnly(job)) migrated = true;
+      if ('magpieModel' in job) { delete job.magpieModel; migrated = true; }
+    }
+    if ('magpieEnabled' in store.data) { delete store.data.magpieEnabled; migrated = true; }
+    if (migrated) this.store.save();
+  }
   list() { return this.store.data.jobs; }
+  trackOnly(job) {
+    let changed = false;
+    if (job.nextRunAt !== null) { job.nextRunAt = null; changed = true; }
+    if ('verificationRetry' in job) { delete job.verificationRetry; changed = true; }
+    for (const event of this.store.data.workEvents || []) {
+      if (event.jobId === job.id && event.delivery === 'pending') { event.delivery = 'recorded'; changed = true; }
+    }
+    for (const sub of this.store.data.workSubscriptions || []) {
+      if (sub.jobId === job.id && 'fingerprint' in sub) { delete sub.fingerprint; changed = true; }
+    }
+    return changed;
+  }
   save(input, actor = 'agent') {
     const existing = input.id ? this.list().find(j => j.id === input.id) : null;
     const previousStatus = existing?.status;
@@ -84,8 +107,8 @@ class JobService {
       blocker: (input.status ?? existing?.status) === 'blocked' ? input.blocker ?? existing?.blocker ?? null : null,
       taskId: String(input.taskId ?? existing?.taskId ?? ""),
       todoVisibility: input.todoVisibility ?? existing?.todoVisibility ?? 'auto',
-      executor: input.executor ?? existing?.executor ?? 'codex',
-      magpieModel: String(input.magpieModel ?? existing?.magpieModel ?? '').trim().slice(0, 200),
+      executor: input.executor ?? existing?.executor ?? 'main',
+      externalAgent: String(input.externalAgent ?? existing?.externalAgent ?? '').trim().slice(0, 200),
       acknowledgedValues: existing?.acknowledgedValues || [], version: (existing?.version || 0) + 1,
     };
     if (!job.title || job.title.length > 300 || job.instructions.length > 50000) throw new Error("请填写标题，执行说明最多 5 万字");
@@ -94,8 +117,11 @@ class JobService {
     job.onlyIfTaskOpen = job.kind === 'reminder' && job.schedule?.type === 'once' && !!job.taskId.trim()
       && (input.onlyIfTaskOpen ?? (job.taskId === existing?.taskId && existing?.onlyIfTaskOpen === true));
     if (!['auto', 'show', 'hide'].includes(job.todoVisibility)) throw new Error('待办显示方式无效');
-    if (!['codex', 'magpie', 'auto'].includes(job.executor)) throw new Error('执行方式无效');
-    if (actor === 'agent' && (job.executor !== (existing?.executor || 'codex') || job.magpieModel !== (existing?.magpieModel || ''))) throw new Error('任务的模型分配由用户在事项编辑中设置，Agent 可以提出建议');
+    if (['codex','auto'].includes(job.executor)) job.executor = 'main';
+    if (!['main','external'].includes(job.executor)) throw new Error('请选择主 API 或外部 Agent 跟踪');
+    if (job.kind === 'reminder') job.executor = 'main';
+    if (actor === 'agent' && (job.executor !== (existing?.executor || 'main') || job.externalAgent !== (existing?.externalAgent || ''))) throw new Error('执行归属请在事项编辑中选择');
+    if (existing && job.executor !== existing.executor && this.store.data.runs.some(r => r.jobId === job.id && r.status === 'running')) throw new Error('事项正在执行，请在结束后切换归属');
     if (!Number.isFinite(job.minimumGapMinutes) || job.minimumGapMinutes < 0) throw new Error("提醒间隔无效");
     if (!['daily', 'interval'].includes(job.notificationCadence)) throw new Error("提醒频率无效");
     if (job.suppressUntil && !Number.isFinite(Date.parse(job.suppressUntil))) throw new Error("静默日期无效");
@@ -104,10 +130,11 @@ class JobService {
     const changed = !existing || JSON.stringify(existing.schedule) !== JSON.stringify(job.schedule)
       || existing.timezone !== job.timezone || existing.status !== job.status
       || existing.activeFrom !== job.activeFrom || existing.activeUntil !== job.activeUntil;
-    job.nextRunAt = changed ? calculated : existing.nextRunAt;
-    if (existing?.verificationRetry && (job.kind !== 'watch' || job.status === 'done')) {
+    job.nextRunAt = job.executor === 'external' ? null : changed || existing.executor !== job.executor ? calculated : existing.nextRunAt;
+    if (existing?.verificationRetry && (job.executor === 'external' || job.kind !== 'watch' || job.status === 'done')) {
       delete job.verificationRetry; delete existing.verificationRetry;
     }
+    if (job.executor === 'external') this.trackOnly(job);
     if (existing) Object.assign(existing, job); else this.list().push(job);
     if (existing && previousStatus !== job.status) {
       this.store.data.taskEvents ||= [];

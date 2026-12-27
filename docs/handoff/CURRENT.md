@@ -4,15 +4,20 @@
 
 ## 当前批次
 
+已完成四项收尾改动（待重启工作台并强制刷新浏览器验收）：
+
+1. **本机 Ollama 向量预设**（`src/desktop/retrieval.js`、`web/src/RetrievalSettings.jsx`、`docs/features/unified-retrieval.md`）：设置页新增「填入本机 Ollama」预设（`http://127.0.0.1:11434/v1`、`qwen3-embedding:0.6b`）。前序会话已在本机实测返回 1024 维向量并重建 2,389 个索引片段，代码内预设按钮待刷新验收。
+2. **主 API 任务复核与按回执撤销**（`src/desktop/api-agent.js`、`api-review.js`、`review-undo.js`、`store.js`、`run-progress.js`、`web/src/Settings.jsx`、`RunProgress.jsx`、`docs/features/api-review.md`）：API Key 模式下拟好答复后由同一主 API 独立复核一次，支持关闭／仅修订答复／自动修正（默认）；按 46 个工具、143 个入口边界支持精确改字、按本轮回执撤销（含待办提醒重建与生活时间线范围恢复）及受限补查回读。
+3. **精简聊天界面 UI**（`web/src/Chat.jsx`、`RunProgress.jsx`、`PageAssistant.jsx`、`MessageSave.jsx`、`web/style.css`、`web/views.css`、`web/sw.js` 升至 `v19`）：正文区仅保留消息、简短运行状态与必要操作，模型、请求次数、用量和步骤收进点击展开的执行详情弹窗。
+4. **移除副模型 Magpie 与网络回退，统一单一主 API 并新增「外部 Agent 跟踪」**（删除 `magpie.js`、`magpie-agent.js`、`network-fallback.js`、`fallback-review.js`、`MagpieSettings.jsx`，新增 `ApiModelField.jsx`，改写 `docs/features/main-api.md` 并把 `magpie.md` 标为历史归档）：旧自动事项迁回 `main`，强制副模型事项迁为 `external`，迁移变更在启动时落盘；外部跟踪事项阻断定时/事件/手动代跑并提供负责人与进展登记，补充 `shared.jsx` 中 `waiting` 状态标签。
+
+本批未运行项目测试、类型／语法检查、lint、前端构建、服务重启或浏览器 UI 验收，待重启工作台并强制刷新后实机确认。
+
 已接入[本机数据与迁移](../features/local-data.md)与设置页说明，新增 `npm run data -- schema`。时间线固定使用 Veglia 与华为运动健康，取消选源，按最近三天读取睡眠。用户反馈重启并刷新后已能获取睡眠数据，未确定当时加载的代码版本。完整批次下次启动加载。待用隔离副本验收外部修改冲突、批处理回退与恢复。本批未运行验证或迁移。
 
 已修复华为健康返回无类型睡眠（`kind: "unknown"`）导致生活日始终显示「边界待补」的问题：`src/desktop/life-log.js` 新增 `effectiveKind()`（未标类型且时长 ≥ 180 分钟视为主睡眠，否则为小睡，展示层透出 `rawKind` 不改写磁盘记录），`range()` 拆分 `pending` 与 `ongoing`；`web/src/LifeTimeline.jsx` 在 `ongoing` 时显示「起床时间 – 至今」。待重启工作台并刷新页面验收；未运行测试、构建或浏览器验证。
 
 已实现[AI 主动记录日常活动与生活日程](../features/personal-activity-plan.md)第一版源码：`src/desktop/activity-capture.ps1` + `activity-capture.js`（前台窗口与 WinRT 媒体状态采集、隐私进程/标题门控、DPAPI 保护的 AES-256-GCM 帧缓存、去重与 2 GB 上限），`activity-vision.js`（固定本机 Ollama `qwen3-vl:4b-instruct`，空闲/GPU 低负载单路识图与叙述润色，识别写入后删除加密帧），`life-log.js`（动态分段、短暂插曲、伴随媒体、生活日划分、计划分离、人工编辑/拆分/合并/调整/删除墓碑、范例学习、口述记录与撤销），`mcp-http.js` + `life-sources.js`（读取 `~/.codex/config.toml` 的 HTTP MCP 服务，统一绑定活动与睡眠来源），`web/src/LifeTimeline.jsx`（接入 `Records.jsx` 的生活时间线页，`web/sw.js` 升至 `v17`），并新增 `cb_life` 工具与 `templates/desktop-instructions.md` 规则。外部 AI 一律不接收活动数据。已只读核对 `http://127.0.0.1:11434/api/tags` 含 `qwen3-vl:4b-instruct`，以及 `~/.codex/config.toml` 中 `vegila` / `health` 为 HTTP 类型。待下次启动后确认固定来源同步结果；未运行测试、构建、语法检查、浏览器或采集脚本实测。
-
-升级模型选择器为可搜索且统一显示规范模型 ID 的组件（`web/src/MagpieSettings.jsx`、`web/src/Settings.jsx`、`web/views.css`、`src/desktop/main-api.js`）：主 API、Magpie、网络回退和托管事项共用 `MagpieModelField` 搜索下拉，支持按模型 ID 与显示名称多关键词实时筛选、一键使用自定义 ID，并统一以 `id` 为主显示文本（避免选前显示 `name`、保存后显示 `id` 的不一致）；`Settings.jsx` Codex 下拉同步改为 `id` 优先显示；`main-api.js` 修复切换新接口地址拉取后点击保存会清空刚拉取目录的问题。待重启工作台并刷新页面验收；未运行测试、构建或浏览器验证。
-
-修复 OpenRouter 模型拉取 `HTTP 404` 及「清除密钥」覆盖新密钥陷阱（`src/desktop/openai-client.js`、`main-api.js`、`magpie.js`、`retrieval.js`、`web/src/MainApiSettings.jsx`、`web/src/MagpieSettings.jsx`）：`normalizeEndpoint()` 对 `openrouter.ai` 自动归一化为 `/api/v1`，非 JSON 404 增加路径提示；输入新 API Key 优先于 `clearKey` 并与「清除密钥」复选框互斥，同步补充提示说明。本机已直接验证 `https://openrouter.ai/api/v1/models` 返回 200（491 个模型）。待重启工作台并刷新页面验收；未运行测试、构建或浏览器验证。
 
 修复 `设置 → 主 API 与唤醒`（`web/src/Settings.jsx`、`web/src/MainApiSettings.jsx`、`web/views.css`）切回 Codex 订阅入口缺失与保存无效的问题：当实际生效为 API Key 接口且视图切到 `Codex 订阅` 时，提示条内直接提供「立即切回 Codex 订阅」按钮，表单提交按钮同步变为「保存并切回 Codex 订阅」并实际调用 `api('main-api', { action: 'save', mode: 'codex' })`；在 `API Key + 接口地址` 视图明确区分上方「保存工作节奏设置」与下方「保存并切换到 API 接口」，并将「切回 Codex 订阅」按钮收敛为仅在 API 模式启用时显示。待刷新或重启工作台后实机验收；未运行测试、构建或浏览器验证。
 
@@ -24,7 +29,7 @@
 
 修复 `a421df2` 引入的 CSS 特异性回归（`web/style.css`、`web/sw.js`）：`button:hover:not(:disabled)` 权重为 `(0,2,1)`，高于 `.goal-item-title:hover` 等 `(0,2,0)` 规则导致悬停仍显示深绿底。已用 `:where(...)` 将基础 `button` / `button:hover:not(:disabled)` / `button:disabled` 权重降为零，显式保留 `.primary:hover` 悬停加深，同步收敛 `.secondary` / `.icon-button` / `.text-button` / `.segmented button` 悬停权重并将 PWA shell 缓存升至 `v15`。CSS 按请求直读磁盘，强制刷新浏览器（`Ctrl+F5`）即可生效。未运行测试、构建或浏览器验收。
 
-为「随手用 → [愿望寄存处](../features/wishes.md)」补齐页内 AI 介入能力：页头恢复「让 AI 帮我」入口，每条愿望行补充单条 `AskAbout` 按钮，新增 `cb_wishes` 工具（`wishTool` 复用 `Wishes` 规则与版本检查，同步接入 `page-actions.js`、`magpie-agent.js`、`desktop-instructions.md`），写入后递增 `pageRevisions.wish` 触发页面实时刷新。支持自然语言寄存／编辑／删除愿望、设定或结束生活重心以及抽取／放回／兑现。待重启工作台后实机验收；未运行测试、构建或浏览器验证。
+为「随手用 → [愿望寄存处](../features/wishes.md)」补齐页内 AI 介入能力：页头恢复「让 AI 帮我」入口，每条愿望行补充单条 `AskAbout` 按钮，新增 `cb_wishes` 工具（`wishTool` 复用 `Wishes` 规则与版本检查，同步接入 `page-actions.js`、`api-agent.js`、`desktop-instructions.md`），写入后递增 `pageRevisions.wish` 触发页面实时刷新。支持自然语言寄存／编辑／删除愿望、设定或结束生活重心以及抽取／放回／兑现。待重启工作台后实机验收；未运行测试、构建或浏览器验证。
 
 修复 [AI 额度](../features/ai-quotas.md)中 Codex 订阅误判过期及刷新触发分散问题：当未手填到期日、Codex 已成功返回实时限额窗口且本机 `auth.json` 中的 `chatgpt_subscription_active_until` 早于本次读取时间时，不再判定为 `已到期` 或屏蔽窗口可用性与优先级排序，卡片与设置弹窗会提示本机记录已滞后。同步在首页「今天」、个人资源中心（含总览及顶部「刷新额度」按钮）、工具箱、工具详情，以及 Agent 调用 `cb_toolbox(quotas)` / `cb_resources` 读取前接入按需自动刷新（5 分钟冷却，Agent 最长等待 15 秒，`cb_toolbox` 支持 `refresh: true`）。待刷新或重启工作台后实机验收；未运行测试、构建或浏览器验证。
 
@@ -41,8 +46,6 @@
 [AI 额度](../features/ai-quotas.md)已接入工具箱、工具设置与详情、Agent 只读查询。配套本机读取组件已单独编译成功。工作台待下次启动加载，未运行工作台测试、构建、浏览器或真实账号查询。待实际使用确认各来源读数、账号授权、期限和优先顺序。
 
 [目标与共用待办](../features/goals.md)已接入待办、[彩色节点图谱](../features/unified-retrieval.md#关系图谱)和目标路径。页内 AI 支持直接整理与循环追问，确认阶段小结后可写回优先级、取舍和步骤。待下次启动加载。未改真实记录，未运行测试、构建、重启或浏览器验收。待体验跨页续问、单目标范围、小结确认、图谱往返和待办创建确认。
-
-[Magpie 网络回退与复核](../features/magpie.md)已接入聊天、托管事项和自然唤醒。工作台在空闲后重启，启动内置编译完成，已回读服务设置。下次 Codex 成功执行后自动复核待处理的接手记录。真实故障下的接手、取消、工具结果、复核与提醒仍待观察，未运行测试、额外构建或浏览器验收。
 
 本次重启同时加载了下方此前注明「下次启动加载」的源码。相关功能的实机验收仍按各项记录跟进。
 
@@ -104,12 +107,9 @@ Windows 前台应用感知已接入笔记、待办、托管事件和自然唤醒
 
 ## 前批能力与约束
 
-- `a3cb255` 接入 Magpie 设置、模型目录、任务路由、工具回合与文本委派。上一批已启动加载，配置接口与模型拉取成功；未验证真实生成模型、交接／取消及 UI，见[Magpie 接入](../features/magpie.md)。
 - `0fe2c10` 保存双通道、独立会话、持续进展、事件订阅、个人偏好与版本历史，见[持续工作](../features/continuous-work.md)。
 - 先前业务补查已按用户要求取消，本批未手动重启该业务搜索。原周期调度按既有配置运行。
 - 外部事件提供接收入口，未自动安装网站／设备连接器。浏览器协调覆盖 cb_browser / cb_maintenance，其他客户端独立。
-- Magpie 模型价格与上游路由由用户的 Magpie 管理；目前按次数／输出 token 限制，不做金额预算或模型价格推断。向量接口仍在原设置页独立配置。
-
 ## 存档边界
 
 公开远端 `https://github.com/zhimaheiye/cyberboss.git`，个人 `origin/main` 普通提交推送。源码与通用文档可公开；真实聊天、任务、技能、路径、事件、偏好和凭据不提交。源码备份不覆盖运行数据，尚未配置数据异地备份。实际提交与推送结果以实时 Git 为准。

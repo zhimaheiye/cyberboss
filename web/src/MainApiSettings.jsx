@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { api, Button, Form, Field, Badge, useWorkbench } from './shared';
-import { MagpieModelField } from './MagpieSettings';
+import { ApiModelField } from './ApiModelField';
 
 export default function MainApiSettings() {
   const { refresh, toast } = useWorkbench();
@@ -30,7 +30,7 @@ export default function MainApiSettings() {
         const result = await api('main-api', { action: 'models', endpoint: c.endpoint, apiKey: secret, clearKey });
         setModels(result.models); toast(`已拉取 ${result.models.length} 个模型`);
       }}>拉取模型</Button><small>使用上方填写的地址和密钥，仅读取模型目录；不调用生成模型。</small></div>
-      <MagpieModelField label="主模型" model={c.model} onChange={v => set('model', v)} models={models} />
+      <ApiModelField label="主模型" model={c.model} onChange={v => set('model', v)} models={models} />
       <div className="field-pair">
         <Field label="每轮最多模型请求几次"><input type="number" min="1" max="30" value={c.maxRounds} onChange={e => set('maxRounds', Number(e.target.value))} /></Field>
         <Field label="单次输出上限（tokens）"><input type="number" min="256" max="16384" value={c.maxTokens} onChange={e => set('maxTokens', Number(e.target.value))} /></Field>
