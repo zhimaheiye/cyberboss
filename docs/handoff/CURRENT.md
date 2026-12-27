@@ -4,7 +4,7 @@
 
 ## 当前批次
 
-[AI 主动记录本机日常活动](../features/personal-activity-plan.md)处于规划阶段。先实现 Windows 后台持续采集、本机固定模型识图和按时段自动记录，不依赖打开页面、手动标注或待办。
+[AI 主动记录日常活动与生活日程](../features/personal-activity-plan.md)处于规划阶段。先建立区分真实时间、生活日、计划与人工修订的记录结构，支持后续接入本机识图、多设备活动、睡眠和自然语言日程。
 
 升级模型选择器为可搜索且统一显示规范模型 ID 的组件（`web/src/MagpieSettings.jsx`、`web/src/Settings.jsx`、`web/views.css`、`src/desktop/main-api.js`）：主 API、Magpie、网络回退和托管事项共用 `MagpieModelField` 搜索下拉，支持按模型 ID 与显示名称多关键词实时筛选、一键使用自定义 ID，并统一以 `id` 为主显示文本（避免选前显示 `name`、保存后显示 `id` 的不一致）；`Settings.jsx` Codex 下拉同步改为 `id` 优先显示；`main-api.js` 修复切换新接口地址拉取后点击保存会清空刚拉取目录的问题。待重启工作台并刷新页面验收；未运行测试、构建或浏览器验证。
 
