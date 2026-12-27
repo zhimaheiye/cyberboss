@@ -99,6 +99,8 @@ class ActivityCapture {
     this.lastFullscreen = false;
     this.lastProcess = '';
     this.lastHwnd = 0;
+    this.lastReadyKind = '';
+    this.lastReadyResegmentAt = 0;
     this.error = '';
     this.gaps = []; // [{start, end, reason}]
     this.diskFull = false;
@@ -264,6 +266,17 @@ class ActivityCapture {
     this.lastSample = { at: ts, process: proc, idleMs, locked, fullscreen, hasMedia };
     this.closeGap();
 
+    const notifyReady = (kind) => {
+      const now = Date.now();
+      if (kind !== this.lastReadyKind || now - this.lastReadyResegmentAt >= 60 * 1000) {
+        this.lastReadyKind = kind;
+        this.lastReadyResegmentAt = now;
+        this.lifeLog.resegment(ts);
+        this.app.pageRevisions.life = (this.app.pageRevisions.life || 0) + 1;
+        this.app.changed();
+      }
+    };
+
     if (isIdle) {
       this.lastProcess = '';
       this.lifeLog.appendObservation({
@@ -282,6 +295,7 @@ class ActivityCapture {
           uncertainty: 'low',
         },
       });
+      notifyReady(locked ? 'locked' : 'idle');
       return;
     }
 
@@ -303,6 +317,7 @@ class ActivityCapture {
           uncertainty: 'low',
         },
       });
+      notifyReady('private');
       return;
     }
 
@@ -325,6 +340,7 @@ class ActivityCapture {
           uncertainty: 'low',
         },
       });
+      notifyReady('media-only');
       return;
     }
 
@@ -399,8 +415,13 @@ class ActivityCapture {
     }
     const hash = crypto.createHash('sha1').update(buf).digest('hex');
     if (hash === this.lastFrameHash) {
-      this.lifeLog.extendLastObservation(req.ts, req.obsId);
+      const extended = this.lifeLog.extendLastObservation(req.ts, req.obsId);
       this.inMemoryTitles.delete(req.obsId);
+      if (extended?.status === 'ready') {
+        this.lifeLog.resegment(req.ts);
+        this.app.pageRevisions.life = (this.app.pageRevisions.life || 0) + 1;
+        this.app.changed();
+      }
       return;
     }
     this.lastFrameHash = hash;
@@ -446,6 +467,7 @@ class ActivityCapture {
       paused: this.paused,
       supported: process.platform === 'win32',
       currentProcess: this.lastProcess,
+      lastSampleAt: this.lastSample?.at ? new Date(this.lastSample.at).toISOString() : null,
       idleMs: this.lastIdleMs,
       fullscreen: this.lastFullscreen,
       backlog: pending.count,
@@ -458,4 +480,4 @@ class ActivityCapture {
   }
 }
 
-module.exports = { ActivityCapture, SAMPLE_INTERVAL_MS, MAX_FRAME_CACHE_BYTES, MAX_FRAME_AGE_MS, normalizeApp };
+module.exports = { ActivityCapture, SAMPLE_INTERVAL_MS, MAX_FRAME_CACHE_BYTES, MAX_FRAME_AGE_MS, normalizeApp, DEFAULT_EXCLUDED_APPS, SENSITIVE_TITLE_RE };

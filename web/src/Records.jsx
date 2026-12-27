@@ -148,6 +148,6 @@ export function Memory() {
 export function Timeline() {
   const {refresh}=useWorkbench();const [adding,setAdding]=useState(false);
   return <><div className="page-toolbar"><p>自动记录的日常活动、睡眠与计划，以及任务的完成与更正，按时间保留。</p><Button className="primary" onClick={()=>setAdding(true)}><Plus size={16}/>记下一刻</Button></div><LifeTimeline/><TaskHistory timeline/>
-    {adding&&<Dialog title="记下一刻" onClose={()=>setAdding(false)}><Form onSave={async d=>{await tool('cb_observe',{action:'append',text:d.get('text'),source:d.get('source'),evidence:'user'});await refresh();setAdding(false);}}><Field label="发生了什么"><textarea name="text" rows={6} required/></Field><Field label="来源" name="source" defaultValue="用户手动记录" required/></Form></Dialog>}
+    {adding&&<Dialog title="记下一刻" onClose={()=>setAdding(false)}><Form onSave={async d=>{await api('life',{action:'record',entries:[{type:'past',title:d.get('text'),end:new Date().toISOString(),approx:true,forceNew:true}]});await refresh();setAdding(false);}}><Field label="发生了什么"><textarea name="text" rows={6} required/></Field></Form></Dialog>}
   </>;
 }

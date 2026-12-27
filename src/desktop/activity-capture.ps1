@@ -1,4 +1,5 @@
 $ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
 [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 [Console]::InputEncoding = [System.Text.UTF8Encoding]::new($false)
 
@@ -8,14 +9,36 @@ Add-Type -AssemblyName System.Runtime.WindowsRuntime
 
 Add-Type -ReferencedAssemblies 'System.Drawing','System.Windows.Forms' -TypeDefinition @'
 using System;
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Threading;
 
 public static class ActivityNative {
+    public static readonly ConcurrentQueue<string> StdinQueue = new ConcurrentQueue<string>();
+    public static volatile bool StdinClosed = false;
+    private static int _stdinStarted = 0;
+
+    public static void StartStdinReader() {
+        if (Interlocked.Exchange(ref _stdinStarted, 1) != 0) return;
+        var t = new Thread(() => {
+            try {
+                while (true) {
+                    string line = Console.In.ReadLine();
+                    if (line == null) { StdinClosed = true; break; }
+                    StdinQueue.Enqueue(line);
+                }
+            } catch {
+                StdinClosed = true;
+            }
+        });
+        t.IsBackground = true;
+        t.Start();
+    }
     [StructLayout(LayoutKind.Sequential)]
     public struct RECT { public int Left, Top, Right, Bottom; }
 
@@ -229,18 +252,13 @@ function Emit-Sample {
 $owner = [Diagnostics.Process]::GetProcessById([int]$env:CYBERBOSS_WATCH_PARENT)
 $lastHwnd = [IntPtr]::Zero
 $lastEmitAt = [DateTimeOffset]::MinValue
-$pendingLine = $null
-$readTask = $null
-
-try {
-    $readTask = [Console]::In.ReadLineAsync()
-} catch { $readTask = $null }
+[ActivityNative]::StartStdinReader()
 
 while (-not $owner.HasExited) {
-    if ($readTask -and $readTask.IsCompleted) {
-        $cmd = $readTask.Result
-        $readTask = $null
-        if ($null -eq $cmd) { break }
+    $cmd = $null
+    $shouldQuit = $false
+    while ([ActivityNative]::StdinQueue.TryDequeue([ref]$cmd)) {
+        if ($null -eq $cmd) { continue }
         $cmd = $cmd.Trim()
         if ($cmd -match '^capture\s+(-?\d+)$') {
             $targetHwnd = [long]$Matches[1]
@@ -256,10 +274,11 @@ while (-not $owner.HasExited) {
             Emit-Sample
             $lastEmitAt = [DateTimeOffset]::UtcNow
         } elseif ($cmd -eq 'quit') {
+            $shouldQuit = $true
             break
         }
-        try { $readTask = [Console]::In.ReadLineAsync() } catch { $readTask = $null }
     }
+    if ($shouldQuit -or [ActivityNative]::StdinClosed) { break }
 
     $now = [DateTimeOffset]::UtcNow
     $hwnd = [ActivityNative]::GetForegroundWindow()

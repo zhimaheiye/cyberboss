@@ -46,9 +46,14 @@ function backlogLabel(oldestAt) {
   return `积压 ${(mins / 60).toFixed(1)} 小时`;
 }
 
-function sourceStatusText(st) {
+function sourceStatusText(st, isSleep = false) {
   if (!st || st.kind === 'pending') return '等待首次同步';
-  if (st.kind === 'ok' && st.count != null) return `近 3 天读取 ${st.count} 条（${fmtTime(st.lastOk)}）`;
+  if (st.kind === 'partial') return st.lastError || '部分数据无法识别';
+  if (st.kind === 'ok' && st.count != null) {
+    return isSleep
+      ? `近 3 天读取 ${st.count} 条（${fmtTime(st.lastOk)}）`
+      : `已同步 ${st.count} 条活动片段（${fmtTime(st.lastOk)}）`;
+  }
   if (st.kind === 'ok') return st.lastOk ? `正常（${fmtTime(st.lastOk)}）` : '正常';
   if (st.kind === 'empty') return st.lastOk ? `已连上，暂无数据（${fmtTime(st.lastOk)}）` : '暂无数据';
   if (st.kind === 'auth') return st.lastError || '鉴权失败';
@@ -110,9 +115,10 @@ export default function LifeTimeline() {
   return <section className="life-timeline">
     <div className="life-status-bar">
       <div className="life-status-info">
-        <span className={`life-badge ${capture.paused ? 'paused' : capture.running ? 'ok' : 'warn'}`}>
-          {capture.paused ? '已暂停' : capture.running ? '记录中' : '等待启动'}
+        <span className={`life-badge ${capture.paused ? 'paused' : (capture.running && capture.lastSampleAt) ? 'ok' : 'warn'}`}>
+          {capture.paused ? '已暂停' : capture.running ? (capture.lastSampleAt ? '记录中' : '启动中（尚无采样）') : '等待启动'}
         </span>
+        {capture.lastSampleAt && <span className="life-meta">最近采样 {fmtTime(capture.lastSampleAt)}</span>}
         {capture.backlog > 0 && <span className="life-meta">待识图 {capture.backlog} 帧 · {backlogLabel(capture.oldestPendingAt)}</span>}
         {vision.state === 'waiting-gpu' && <span className="life-meta">电脑繁忙，等待空闲补识图</span>}
         {vision.state === 'offline' && <span className="life-meta life-error">识图暂不可用，已延后重试</span>}
@@ -205,12 +211,12 @@ export default function LifeTimeline() {
       <div className="life-sources-grid">
         <div className="life-source-row">
           <span>多设备活动（Veglia）</span>
-          <span className="life-meta">{sourceStatusText(sourceStatus.activity)}</span>
+          <span className="life-meta">{sourceStatusText(sourceStatus.activity, false)}</span>
           <Button className="secondary" onClick={() => act({ action: 'retrySource', target: 'activity', day: activeDay }, '已重试同步活动')}><RefreshCw size={13}/>重试</Button>
         </div>
         <div className="life-source-row">
           <span>睡眠记录（华为运动健康）</span>
-          <span className="life-meta">{sourceStatusText(sourceStatus.sleep)}</span>
+          <span className="life-meta">{sourceStatusText(sourceStatus.sleep, true)}</span>
           <Button className="secondary" onClick={() => act({ action: 'retrySource', target: 'sleep', day: activeDay }, '已重试同步睡眠')}><RefreshCw size={13}/>重试</Button>
         </div>
         <p className="life-meta">本机识图使用 Ollama <code>{vision.model || 'qwen3-vl:4b-instruct'}</code>，识别完成后自动删除加密原帧。</p>

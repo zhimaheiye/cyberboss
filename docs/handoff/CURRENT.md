@@ -4,7 +4,14 @@
 
 ## 当前批次
 
-已为聊天队列补齐**无缝插话（立即发送）**（`src/adapters/runtime/codex/rpc-client.js`、`src/desktop/agent.js`、`api-agent.js`、`api-review.js`、`agent-pool.js`、`app.js`、`server.js`、`task-history.js`、`image-materials.js`、`page-actions.js`、`panel.js`、`web/src/Chat.jsx`、`PageAssistant.jsx`、`RunProgress.jsx`、`web/style.css`、`web/sw.js` 升至 `v20`）：回复期间发送的新消息继续默认排队，点击排队消息旁的「立即发送」可不中断当前回合直接并入（Codex 走 `turn/steer` RPC，API Key 走工具批次后／拟答复前安全边界注入并同步复核输入）；目标追问与决策评分分析保持排队。已用 `codex app-server generate-json-schema` 核对本机 Codex CLI 0.177.3 的 `turn/steer` 协议，未运行项目测试、类型／语法检查、lint、前端构建、服务重启或浏览器 UI 验收，待重启工作台并强制刷新浏览器实机确认两种模式。
+已修复自动活动记录的三处根因（`src/desktop/activity-capture.ps1`、`activity-capture.js`、`life-sources.js`、`life-log.js`、`tools.js`、`templates/desktop-instructions.md`、`web/src/LifeTimeline.jsx`、`web/src/Records.jsx`、`web/sw.js` 升至 `v21`）：
+1. **本机采集死锁**：Windows PowerShell 5.1 中 `[Console]::In.ReadLineAsync()` 在 `SyncTextReader` 上同步阻塞主线程导致从不输出采样；改用 C# `ConcurrentQueue` + 后台读取线程，加上 `$ProgressPreference='SilentlyContinue'`，补齐 `lastSampleAt` 状态区分（「启动中（尚无采样）」与「记录中」+ 最近采样时间），并在 `status: 'ready'` 观察或同帧延长后按需触发 `resegment`。
+2. **Veglia 多设备解析与工具调用**：按实测 `vegila` 返回格式重写快照/事件解析（`get_context`、`get_phone_activity`、`get_devices_activity`、`get_device_activity`），加入基于在线 PID + 前台进程名的本机设备识别去重与隐私泛化，状态栏透出活动片段数与 `partial` 提示。
+3. **对话记录与「记下一刻」未进入生活时间线**：更新 `templates/desktop-instructions.md` 与 `tools.js` 描述，把用户日常活动／进展自述／日程统一导向 `cb_life`；`cb_observe` 收到 `kind=life && evidence=user` 时通过 `lifeLog.recordFromObserve`（按 `obs:<id>` 去重）兜底镜像到 `LifeLog`；页面「记下一刻」弹窗改为直接调用 `api('life', { action: 'record', ... })`。
+
+已通过只读探针确认原 `activity-capture.ps1` 卡死根因、`Emit-Sample` 可用以及 `vegila` 四个工具返回结构；未运行项目测试、类型／语法检查、lint、构建、服务重启或浏览器 UI 验收，待重启工作台并强制刷新浏览器实机确认。
+
+此前批次：已为聊天队列补齐**无缝插话（立即发送）**（`src/adapters/runtime/codex/rpc-client.js`、`src/desktop/agent.js`、`api-agent.js`、`api-review.js`、`agent-pool.js`、`app.js`、`server.js`、`task-history.js`、`image-materials.js`、`page-actions.js`、`panel.js`、`web/src/Chat.jsx`、`PageAssistant.jsx`、`RunProgress.jsx`、`web/style.css`、`web/sw.js` 升至 `v20`）：回复期间发送的新消息继续默认排队，点击排队消息旁的「立即发送」可不中断当前回合直接并入（Codex 走 `turn/steer` RPC，API Key 走工具批次后／拟答复前安全边界注入并同步复核输入）；目标追问与决策评分分析保持排队。已用 `codex app-server generate-json-schema` 核对本机 Codex CLI 0.177.3 的 `turn/steer` 协议，未运行项目测试、类型／语法检查、lint、前端构建、服务重启或浏览器 UI 验收，待重启工作台并强制刷新浏览器实机确认两种模式。
 
 已完成此前四项收尾改动（待重启工作台并强制刷新浏览器验收）：
 

@@ -252,13 +252,16 @@ class LifeLog {
     const list = this.readObservations();
     const dropIdx = list.findIndex(o => o.id === dropObsId);
     if (dropIdx !== -1) list.splice(dropIdx, 1);
+    let updated = null;
     for (let i = list.length - 1; i >= 0; i--) {
       if (list[i].kind === 'sample' && list[i].device === 'local') {
         list[i].endAt = new Date(ts).toISOString();
+        updated = list[i];
         break;
       }
     }
     this.rewriteObservations(list);
+    return updated;
   }
 
   pendingVisionStats() {
@@ -1102,6 +1105,42 @@ class LifeLog {
 
     this.bumpRevision();
     return { receiptId: receipt.id, results };
+  }
+
+  recordFromObserve({ id, text, at }) {
+    const clean = cleanText(text, 400);
+    if (!clean) return null;
+    const obsKey = id ? `obs:${id}` : '';
+    if (obsKey && this.segments.some(s => s.observeId === obsKey)) return null;
+    const endMs = toMs(at) || Date.now();
+    const startMs = endMs - 60 * 1000;
+    const startIso = new Date(startMs).toISOString();
+    const endIso = new Date(endMs).toISOString();
+    const seg = {
+      id: crypto.randomUUID(),
+      ...(obsKey ? { observeId: obsKey } : {}),
+      start: startIso,
+      end: endIso,
+      activity_type: 'voice',
+      topic: clean,
+      text: `${clean}（约）`,
+      generatedText: `${clean}（约）`,
+      narrativeDone: true,
+      feeling: '',
+      userEdited: true,
+      approx: true,
+      uncertain: true,
+      spans: [{ device: 'voice', start: startIso, end: endIso }],
+      interludes: [],
+      companions: [],
+      sources: ['voice'],
+      lifeDay: this.lifeDayOf(startMs),
+    };
+    this.segments.push(seg);
+    this.segments.sort((a, b) => toMs(a.start) - toMs(b.start));
+    this.saveSegments();
+    this.bumpRevision();
+    return seg;
   }
 
   // ---- View ----

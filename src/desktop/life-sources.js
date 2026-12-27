@@ -2,10 +2,14 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { McpHttpClient, extractToolPayload } = require('./mcp-http');
+const { DEFAULT_EXCLUDED_APPS, SENSITIVE_TITLE_RE, normalizeApp } = require('./activity-capture');
 
 const CONTEXT_INTERVAL_MS = 5 * 60 * 1000;
 const DEVICES_INTERVAL_MS = 30 * 60 * 1000;
 const SLEEP_INTERVAL_MS = 2 * 60 * 60 * 1000;
+const REMOTE_EVENT_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+const REMOTE_EVENT_JOIN_GAP_MS = 5 * 60 * 1000;
+const REMOTE_EVENT_MAX_SPAN_MS = 3 * 60 * 1000;
 // These are desktop sources. Codex's enabled flag controls its own tool catalog.
 const SOURCES = Object.freeze({ activity: 'vegila', sleep: 'health' });
 
@@ -107,51 +111,101 @@ function parseSleepRecords(payload) {
   return { records: out, skipped: list.length - out.length };
 }
 
-function parseDeviceSpans(payload) {
-  const byDevice = new Map();
-  const pushSpan = (device, start, end, topic, activity_type) => {
-    const dev = String(device || '').trim();
-    if (!dev || isLocalDeviceName(dev)) return;
-    const s = toIso(start);
-    const e = toIso(end);
-    if (!s || !e || Date.parse(e) <= Date.parse(s)) return;
-    if (!byDevice.has(dev)) byDevice.set(dev, []);
-    byDevice.get(dev).push({
-      start: s,
-      end: e,
-      topic: topic || (dev.toLowerCase().includes('phone') ? '使用手机' : '使用其他设备'),
-      activity_type: activity_type || (dev.toLowerCase().includes('phone') ? 'phone' : 'device'),
-    });
+function generalizeRemoteActivity(deviceType, app, label, title, excludedApps = []) {
+  const isPhone = /phone|android|ios|mobile/i.test(String(deviceType || ''));
+  const proc = normalizeApp(app);
+  const combined = `${app || ''} ${label || ''} ${title || ''}`;
+  if ((proc && (DEFAULT_EXCLUDED_APPS.has(proc) || excludedApps.includes(proc))) || (combined && SENSITIVE_TITLE_RE.test(combined))) {
+    return {
+      activity_type: 'private',
+      topic: isPhone ? '使用手机（隐私应用）' : '使用其他电脑（隐私应用）',
+    };
+  }
+  const lower = `${app || ''} ${label || ''}`.toLowerCase();
+  if (/微信|wechat|qq|telegram|discord|slack|lark|feishu|钉钉|dingtalk|短信|message|sms|mail|邮件|whatsapp|line/.test(lower)) {
+    return { activity_type: 'chat', topic: isPhone ? '用手机回消息' : '回复消息' };
+  }
+  if (/bili|哔哩|youtube|抖音|douyin|tiktok|快手|netflix|爱奇艺|腾讯视频|优酷|video|player|mpv|vlc|potplayer/.test(lower)) {
+    return { activity_type: 'media', topic: isPhone ? '用手机看视频' : '看视频' };
+  }
+  if (/music|音乐|spotify|netease|网易云|qq音乐|apple music|podcast|播客/.test(lower)) {
+    return { activity_type: 'media', topic: isPhone ? '用手机听音乐' : '听音乐' };
+  }
+  if (/code|vscode|cursor|windsurf|idea|webstorm|pycharm|zed|terminal|powershell|cmd|wt\.exe|bash|git|codex|antigravity|claude/.test(lower)) {
+    return { activity_type: 'coding', topic: isPhone ? '用手机看开发资料' : '在另一台电脑编程或处理工作' };
+  }
+  if (/chrome|edge|firefox|safari|brave|opera|browser|浏览器|夸克|arc/.test(lower)) {
+    return { activity_type: 'browse', topic: isPhone ? '用手机浏览网页' : '在另一台电脑浏览网页' };
+  }
+  if (/read|阅读|kindle|微信读书|obsidian|notion|pdf|book|书|zotero|笔记|note/.test(lower)) {
+    return { activity_type: 'reading', topic: isPhone ? '用手机阅读' : '在另一台电脑阅读' };
+  }
+  if (/game|steam|epic|原神|崩坏|星穹|如鸢|王者|和平|game/.test(lower)) {
+    return { activity_type: 'game', topic: isPhone ? '用手机玩游戏' : '在另一台电脑玩游戏' };
+  }
+  return {
+    activity_type: isPhone ? 'phone' : 'device',
+    topic: isPhone ? '使用手机' : '使用其他电脑',
   };
+}
 
-  const devices = Array.isArray(payload?.devices) ? payload.devices
-    : Array.isArray(payload) ? payload
-    : Array.isArray(payload?.items) ? payload.items
-    : [];
+function parseVegliaEvents(deviceLabel, deviceType, events, excludedApps = []) {
+  if (!Array.isArray(events) || !events.length) return [];
+  const cutoff = Date.now() - REMOTE_EVENT_MAX_AGE_MS;
+  const rows = events
+    .filter(ev => ev && typeof ev === 'object')
+    .map(ev => {
+      const tsIso = toIso(ev.ts || ev.start || ev.start_time || ev.at || ev.timestamp);
+      const ts = tsIso ? Date.parse(tsIso) : NaN;
+      return { ev, ts };
+    })
+    .filter(item => Number.isFinite(item.ts) && item.ts >= cutoff)
+    .sort((a, b) => a.ts - b.ts);
+
+  const spans = [];
+  for (let i = 0; i < rows.length; i++) {
+    const { ev, ts } = rows[i];
+    const nextTs = i + 1 < rows.length ? rows[i + 1].ts : null;
+    const endTs = nextTs !== null && nextTs > ts && nextTs - ts <= REMOTE_EVENT_JOIN_GAP_MS
+      ? Math.min(nextTs, ts + REMOTE_EVENT_MAX_SPAN_MS)
+      : ts + 60 * 1000;
+    const gen = generalizeRemoteActivity(deviceType, ev.app, ev.label, ev.title, excludedApps);
+    spans.push({
+      start: new Date(ts).toISOString(),
+      end: new Date(Math.max(endTs, ts + 60 * 1000)).toISOString(),
+      topic: gen.topic,
+      activity_type: gen.activity_type,
+      device: deviceLabel,
+    });
+  }
+  return spans;
+}
+
+function parseVegliaSnapshot(payload, isLocalFn, excludedApps = []) {
+  const byDevice = new Map();
+  const devices = Array.isArray(payload?.devices) ? payload.devices : [];
   for (const d of devices) {
     if (!d || typeof d !== 'object') continue;
-    const name = d.device || d.device_name || d.name || d.id || 'other-device';
-    const events = Array.isArray(d.activities) ? d.activities
-      : Array.isArray(d.events) ? d.events
-      : Array.isArray(d.spans) ? d.spans
-      : Array.isArray(d.sessions) ? d.sessions
-      : null;
-    if (events) {
-      for (const ev of events) {
-        if (!ev) continue;
-        pushSpan(
-          name,
-          ev.start || ev.start_time || ev.startedAt || ev.at || ev.timestamp,
-          ev.end || ev.end_time || ev.endedAt || (ev.at ? Date.parse(ev.at) + 60 * 1000 : null),
-          ev.category || ev.topic || '',
-          ev.type || '',
-        );
-      }
-    } else if (d.active && (d.since || d.updated_at || d.last_seen || d.timestamp)) {
-      const start = d.since || d.updated_at || d.last_seen || d.timestamp;
-      const end = d.until || d.last_seen || Date.now();
-      pushSpan(name, start, end, d.category || '', '');
-    }
+    if (isLocalFn(d)) continue;
+    if (d.online !== true) continue;
+    const age = Number(d.age_seconds ?? d.freshness_seconds);
+    const idle = Number(d.idle_seconds);
+    const isActive = d.activity_state === 'active'
+      || d.screen_interactive === true
+      || (Number.isFinite(idle) && idle < 120 && (!Number.isFinite(age) || age < 120));
+    if (!isActive) continue;
+    const tsIso = toIso(d.foreground?.ts || payload?.generated_at || d.last_seen || d.reported_at);
+    const ts = tsIso ? Date.parse(tsIso) : NaN;
+    if (!Number.isFinite(ts)) continue;
+    const devLabel = String(d.device_id || d.device_name || 'other-device').trim();
+    const gen = generalizeRemoteActivity(d.device_type, d.foreground?.app, d.foreground?.label, d.foreground?.title, excludedApps);
+    if (!byDevice.has(devLabel)) byDevice.set(devLabel, []);
+    byDevice.get(devLabel).push({
+      start: new Date(ts - 60 * 1000).toISOString(),
+      end: new Date(ts).toISOString(),
+      topic: gen.topic,
+      activity_type: gen.activity_type,
+    });
   }
   return byDevice;
 }
@@ -172,6 +226,30 @@ class LifeSources {
     this.devicesTimer = null;
     this.sleepTimer = null;
     this.busy = { activity: false, sleep: false };
+    this.localDeviceId = '';
+  }
+
+  isLikelyLocalPc(d) {
+    if (!d || typeof d !== 'object') return false;
+    if (isLocalDeviceName(d.device_id) || isLocalDeviceName(d.device_name)) return true;
+    if (this.localDeviceId && d.device_id === this.localDeviceId) return true;
+    const age = Number(d.age_seconds ?? d.freshness_seconds);
+    const pid = Number(d.foreground?.pid);
+    const localProc = normalizeApp(this.app.activityCapture?.lastProcess);
+    const remoteProc = normalizeApp(d.foreground?.app);
+    if (d.device_type === 'windows_pc' && d.online === true && Number.isFinite(age) && age < 30 && Number.isInteger(pid) && pid > 0 && localProc && remoteProc && localProc === remoteProc) {
+      try {
+        process.kill(pid, 0);
+        this.localDeviceId = String(d.device_id || '');
+        return true;
+      } catch (err) {
+        if (err && err.code === 'EPERM') {
+          this.localDeviceId = String(d.device_id || '');
+          return true;
+        }
+      }
+    }
+    return false;
   }
 
   findServer(name) {
@@ -229,35 +307,90 @@ class LifeSources {
       this.status.activity.toolNames = names;
       const hasContext = names.includes('get_context');
       const hasDevices = names.includes('get_devices_activity');
-      if (!hasContext && !hasDevices) {
+      const hasDevice = names.includes('get_device_activity');
+      const hasPhone = names.includes('get_phone_activity');
+      if (!hasContext && !hasDevices && !hasDevice && !hasPhone) {
         this.status.activity.kind = 'missing-tool';
-        this.status.activity.lastError = '缺少 get_context / get_devices_activity 工具';
+        this.status.activity.lastError = '缺少 get_context / get_devices_activity / get_phone_activity 工具';
         return;
       }
 
-      let gotAny = false;
-      if (!hasContext || !hasDevices) mode = 'both';
+      const excludedApps = this.lifeLog.getExcludedApps();
+      const isLocal = d => this.isLikelyLocalPc(d);
+      let spanCount = 0;
+
       if ((mode === 'context' || mode === 'both') && hasContext) {
         const res = await client.callTool('get_context', {});
         const payload = extractToolPayload(res);
         if (payload) {
-          const byDev = parseDeviceSpans(payload);
-          gotAny ||= byDev.size > 0;
-          for (const [dev, spans] of byDev.entries()) this.lifeLog.mergeDeviceSpans(dev, spans);
+          const byDev = parseVegliaSnapshot(payload, isLocal, excludedApps);
+          for (const [dev, spans] of byDev.entries()) {
+            spanCount += spans.length;
+            this.lifeLog.mergeDeviceSpans(dev, spans);
+          }
         }
       }
+
+      if ((mode === 'context' || mode === 'both') && hasPhone) {
+        const res = await client.callTool('get_phone_activity', {});
+        const payload = extractToolPayload(res);
+        if (payload) {
+          const spans = parseVegliaEvents('phone', 'android_phone', payload.events || [], excludedApps);
+          if (payload.current?.screenInteractive && payload.current?.lastHeartbeatTs) {
+            const curTsIso = toIso(payload.current.lastHeartbeatTs);
+            const curTs = curTsIso ? Date.parse(curTsIso) : NaN;
+            if (Number.isFinite(curTs) && Date.now() - curTs < 5 * 60 * 1000) {
+              const gen = generalizeRemoteActivity('android_phone', payload.current.app, payload.current.label, '', excludedApps);
+              spans.push({
+                start: new Date(curTs - 60 * 1000).toISOString(),
+                end: new Date(curTs).toISOString(),
+                topic: gen.topic,
+                activity_type: gen.activity_type,
+              });
+            }
+          }
+          if (spans.length) {
+            spanCount += spans.length;
+            this.lifeLog.mergeDeviceSpans('phone', spans);
+          }
+        }
+      }
+
       if ((mode === 'devices' || mode === 'both') && hasDevices) {
         const res = await client.callTool('get_devices_activity', {});
         const payload = extractToolPayload(res);
         if (payload) {
-          const byDev = parseDeviceSpans(payload);
-          gotAny ||= byDev.size > 0;
-          for (const [dev, spans] of byDev.entries()) this.lifeLog.mergeDeviceSpans(dev, spans);
+          const byDev = parseVegliaSnapshot(payload, isLocal, excludedApps);
+          for (const [dev, spans] of byDev.entries()) {
+            spanCount += spans.length;
+            this.lifeLog.mergeDeviceSpans(dev, spans);
+          }
+          if (hasDevice && Array.isArray(payload.devices)) {
+            for (const d of payload.devices) {
+              if (!d?.device_id || isLocal(d)) continue;
+              const age = Number(d.age_seconds);
+              if (!d.online && (!Number.isFinite(age) || age >= 3600)) continue;
+              try {
+                const detailRes = await client.callTool('get_device_activity', { device_id: d.device_id });
+                const detail = extractToolPayload(detailRes);
+                if (detail && !isLocal(detail) && Array.isArray(detail.recent_activity)) {
+                  const devLabel = String(detail.device_id || d.device_id).trim();
+                  const spans = parseVegliaEvents(devLabel, detail.device_type || d.device_type, detail.recent_activity, excludedApps);
+                  if (spans.length) {
+                    spanCount += spans.length;
+                    this.lifeLog.mergeDeviceSpans(devLabel, spans);
+                  }
+                }
+              } catch {}
+            }
+          }
         }
       }
+
       this.status.activity.lastOk = new Date().toISOString();
       this.status.activity.lastError = '';
-      this.status.activity.kind = gotAny ? 'ok' : 'empty';
+      this.status.activity.count = spanCount;
+      this.status.activity.kind = spanCount > 0 ? 'ok' : 'empty';
     } catch (err) {
       this.status.activity.kind = err.kind || 'offline';
       this.status.activity.lastError = err.message;

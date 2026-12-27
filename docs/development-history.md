@@ -1,5 +1,14 @@
 # 开发历史
 
+## 2026-12-27 · 修复自动记录死锁、Veglia 多设备解析与自述未进生活时间线
+
+排查并修复三处根因：
+1. **本机采集死锁**：`activity-capture.ps1` 原先在进入主循环前调用 `[Console]::In.ReadLineAsync()`，在 PowerShell 5.1 下同步阻塞主线程导致无任何采样输出；改为 C# 后台线程读取 stdin 并写入 `ConcurrentQueue`，增加 `$ProgressPreference='SilentlyContinue'`。`activity-capture.js` 增加 `lastSampleAt` 并在 `ready` 观察及同帧延长时按需触发 `resegment`；`LifeTimeline.jsx` 在无采样时显示「启动中（尚无采样）」。
+2. **Veglia 多设备同步**：`life-sources.js` 依据实测 `vegila` 返回结构重写 `parseVegliaSnapshot` 与 `parseVegliaEvents`，补齐 `get_phone_activity` 与非本机 `get_device_activity` 调用，新增本机 PC 识别去重与隐私泛化；`LifeTimeline.jsx` 区分活动片段数与 `partial` 状态显示。
+3. **自述与「记下一刻」入库路径**：更新 `templates/desktop-instructions.md` 与 `tools.js`，明确日常活动与进展自述统一写入 `cb_life`；`cb_observe` 保留兜底镜像 `lifeLog.recordFromObserve`（按 `obs:<id>` 去重）；`Records.jsx` 的「记下一刻」直接调用 `/api/life` `record`；`web/sw.js` 升至 `v21`。
+
+未运行项目测试、类型／语法检查、lint、构建、重启或浏览器验收；待重启工作台并刷新页面实机确认。
+
 ## 2026-12-27 · 聊天排队消息无缝插话（立即发送）
 
 为对话页与页内 AI 入口的排队消息补齐「立即发送」无缝插话能力：
