@@ -150,7 +150,11 @@ function panelTool(store, args) {
     });
   }
   const run = currentRun(store);
-  const message = run && store.data.messages.find(m => m.id === run.queueId && m.role === 'user');
+  const runMessages = run && !run.background ? [
+    store.data.messages.find(m => m.id === run.queueId && m.role === 'user'),
+    ...(run.steered || []).map(s => store.data.messages.find(m => m.id === s.messageId && m.role === 'user')),
+  ].filter(Boolean) : [];
+  const message = runMessages.at(-1);
   if (!message || run.background) throw new Error('请在工作台对话中设置控制面板卡片');
   if (args.action === 'move') return moveTimer(store, args);
   const base = Math.floor(Date.parse(message.createdAt) / 1000) * 1000;

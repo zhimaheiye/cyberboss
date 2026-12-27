@@ -4,7 +4,9 @@
 
 ## 当前批次
 
-已完成四项收尾改动（待重启工作台并强制刷新浏览器验收）：
+已为聊天队列补齐**无缝插话（立即发送）**（`src/adapters/runtime/codex/rpc-client.js`、`src/desktop/agent.js`、`api-agent.js`、`api-review.js`、`agent-pool.js`、`app.js`、`server.js`、`task-history.js`、`image-materials.js`、`page-actions.js`、`panel.js`、`web/src/Chat.jsx`、`PageAssistant.jsx`、`RunProgress.jsx`、`web/style.css`、`web/sw.js` 升至 `v20`）：回复期间发送的新消息继续默认排队，点击排队消息旁的「立即发送」可不中断当前回合直接并入（Codex 走 `turn/steer` RPC，API Key 走工具批次后／拟答复前安全边界注入并同步复核输入）；目标追问与决策评分分析保持排队。已用 `codex app-server generate-json-schema` 核对本机 Codex CLI 0.177.3 的 `turn/steer` 协议，未运行项目测试、类型／语法检查、lint、前端构建、服务重启或浏览器 UI 验收，待重启工作台并强制刷新浏览器实机确认两种模式。
+
+已完成此前四项收尾改动（待重启工作台并强制刷新浏览器验收）：
 
 1. **本机 Ollama 向量预设**（`src/desktop/retrieval.js`、`web/src/RetrievalSettings.jsx`、`docs/features/unified-retrieval.md`）：设置页新增「填入本机 Ollama」预设（`http://127.0.0.1:11434/v1`、`qwen3-embedding:0.6b`）。前序会话已在本机实测返回 1024 维向量并重建 2,389 个索引片段，代码内预设按钮待刷新验收。
 2. **主 API 任务复核与按回执撤销**（`src/desktop/api-agent.js`、`api-review.js`、`review-undo.js`、`store.js`、`run-progress.js`、`web/src/Settings.jsx`、`RunProgress.jsx`、`docs/features/api-review.md`）：API Key 模式下拟好答复后由同一主 API 独立复核一次，支持关闭／仅修订答复／自动修正（默认）；按 46 个工具、143 个入口边界支持精确改字、按本轮回执撤销（含待办提醒重建与生活时间线范围恢复）及受限补查回读。

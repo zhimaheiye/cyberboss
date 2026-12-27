@@ -32,7 +32,7 @@ function convertMessage(message) {
     content: [{ type: 'text', text: message.text || '' }], createdAt: new Date(message.createdAt),
     ...(message.role !== 'user' ? { status: message.streaming ? { type: 'running' } : { type: 'complete', reason: 'stop' } } : {}),
     attachments: message.role === 'user' ? (message.images || []).filter(i=>!i.expiredAt).map(image => ({ id: image.id, name: image.name, type: 'image', status: { type: 'complete' }, content: [{ type: 'image', image: `/api/chat-image?id=${encodeURIComponent(image.id)}` }] })) : [],
-    metadata: { custom: { kind: message.kind, delivery: message.delivery, streaming: message.streaming, runId:message.runId } },
+    metadata: { custom: { kind: message.kind, delivery: message.delivery, streaming: message.streaming, runId:message.runId, queued:message.queued, canSteer:message.canSteer } },
   };
 }
 function ImageAttachment({ removable = false }) {
@@ -51,7 +51,7 @@ function QueueSend({ runtime }) {
 }
 function Message() {
   const message = useAuiState(s => s.message);
-  const {state}=useWorkbench();
+  const {state, refresh, toast}=useWorkbench();
   const openRun = React.useContext(OpenRun);
   // The thread already shows one live status below the messages.
   if (message.metadata.isOptimistic) return null;
@@ -71,6 +71,11 @@ function Message() {
       {original && notice && <ReminderActions message={original}/>}
       {!meta.streaming && <div className="message-actions">
         {meta.delivery && <small className="delivery">{meta.delivery}</small>}
+        {meta.queued && meta.canSteer && <Button className="text-button steer-button" title="不中断当前回复，立即插话并入本轮处理" onClick={async () => {
+          const res = await api('chat/steer', { id: message.id });
+          await refresh();
+          if (res?.alreadyRunning) toast('这条消息已开始回复');
+        }}><ArrowUp size={13}/>立即发送</Button>}
         <ActionBarPrimitive.Root><ActionBarPrimitive.Copy className="icon-button" title="复制消息" aria-label="复制消息"><Copy size={15}/></ActionBarPrimitive.Copy></ActionBarPrimitive.Root>
         {original && (original.text || original.images?.some(i=>!i.expiredAt)) && <MessageSave message={original}/>}
         {meta.runId && <button type="button" className="icon-button" onClick={()=>openRun(meta.runId)} aria-haspopup="dialog" title="查看执行详情" aria-label="查看执行详情"><ListChecks size={16}/></button>}
@@ -109,17 +114,35 @@ export default function Chat({ active }) {
   const messages = useMemo(() => {
     const runs = new Map(state.runs.filter(r=>!r.background && r.status!=='running').map(r=>[r.queueId,r]));
     const replied = new Set(state.messages.map(m=>m.replyTo).filter(Boolean));
+    const activeRequest = activeRun && state.messages.find(m => m.id === activeRun.queueId);
+    const turnSteerable = !!activeRun && !activeRun.cancelRequested && !stopping && connected
+      && !activeRequest?.pageContext?.goalMode && !activeRequest?.decisionMatrixId;
     const items = state.messages.filter(m=>filter==='all'||(filter==='notices'?['proactive','reminder'].includes(m.kind):!['proactive','reminder'].includes(m.kind))).map(message => {
       // Keep failed or interrupted turns inspectable even when there was no reply.
+      const queued = state.pendingChats.includes(message.id);
+      const canSteer = queued && turnSteerable && !message.pageContext?.goalMode && !message.decisionMatrixId;
+      const steeredRun = message.steeredIntoRunId ? state.runs.find(r => r.id === message.steeredIntoRunId) : null;
+      const steerEntry = steeredRun?.steered?.find(s => s.messageId === message.id);
       const run = runs.get(message.replyTo || message.id);
       const showRun = run && (message.replyTo || !replied.has(message.id));
-      const delivery = state.pendingChats.includes(message.id) ? '排队中' : run && run.status!=='completed' && showRun ? labels[run.status] || run.status : '';
-      return { ...message, delivery, runId: showRun ? run.id : undefined };
+      let delivery = '';
+      if (queued) delivery = '排队中';
+      else if (message.steeredIntoRunId) {
+        delivery = steeredRun?.status === 'running'
+          ? (steerEntry?.consumedAt ? '已插话' : '即将插话')
+          : steeredRun && steeredRun.status !== 'completed'
+            ? `已插话 · ${labels[steeredRun.status] || steeredRun.status}`
+            : '已插话';
+      } else if (run && run.status !== 'completed' && showRun) delivery = labels[run.status] || run.status;
+      const runId = message.steeredIntoRunId
+        ? (steeredRun && !['running', 'completed'].includes(steeredRun.status) ? steeredRun.id : undefined)
+        : (showRun ? run.id : undefined);
+      return { ...message, delivery, queued, canSteer, runId };
     });
     const text = state.agent.text || activeRun?.latestUpdate;
     if (filter!=='notices' && text && state.agent.busy && !state.agent.background) items.push({ id:`stream-${state.agent.startedAt}`, role:'assistant', text, createdAt:state.agent.startedAt, streaming:true });
     return items;
-  }, [state.messages, state.runs, state.pendingChats, state.agent, activeRun,filter]);
+  }, [state.messages, state.runs, state.pendingChats, state.agent, activeRun, filter, stopping, connected]);
   const adapter = useMemo(() => createAttachmentAdapter(toast), [toast]);
   const runtime = useExternalStoreRuntime({ messages, convertMessage, isRunning:running, isSendDisabled:!connected || sending || stopping,
     adapters:{ attachments:adapter },
@@ -162,7 +185,7 @@ export default function Chat({ active }) {
       <div className="composer-dock"><ThreadPrimitive.ScrollToBottom className="scroll-latest secondary" aria-label="回到最新消息"><ArrowDown size={16}/>最新消息</ThreadPrimitive.ScrollToBottom>
         <ComposerPrimitive.Root className="composer"><ComposerPrimitive.AttachmentDropzone className="composer-dropzone">
           <div className="attachments"><ComposerPrimitive.Attachments components={{ Attachment:DraftAttachment }}/></div>
-          <ComposerPrimitive.Input className="composer-input" placeholder={running?'可以继续发送，消息会依次处理…':'发消息，或粘贴、拖入截图…'} title="Enter 发送 · Shift+Enter 换行" aria-label="消息内容" rows={1} maxRows={8} maxLength={50000} submitMode="enter"
+          <ComposerPrimitive.Input className="composer-input" placeholder={running?'可以继续发送，默认排队，可点「立即发送」插话…':'发消息，或粘贴、拖入截图…'} title="Enter 发送 · Shift+Enter 换行" aria-label="消息内容" rows={1} maxRows={8} maxLength={50000} submitMode="enter"
             onKeyDown={e=>{if(running&&e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing&&e.keyCode!==229){e.preventDefault();runtime.thread.composer.send();}}}/>
           <div className="composer-actions"><ComposerPrimitive.AddAttachment className="icon-button" title="添加 PNG、JPEG 或 WebP 图片" aria-label="添加图片"><Paperclip size={19}/></ComposerPrimitive.AddAttachment><span className="spacer"/>
             {running && <ComposerPrimitive.Cancel className="secondary" disabled={sending || stopping} aria-label="停止回复和排队消息" title="停止回复和排队消息">{stopping ? <LoaderCircle size={18} className="spin"/> : <Square size={16}/>}停止</ComposerPrimitive.Cancel>}

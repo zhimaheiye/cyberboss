@@ -62,12 +62,23 @@ function Dictation({ input, value, onChange, listening, setListening, onError })
 }
 
 function PanelTurn({ message, replyOverride }) {
-  const { state, openMessage, go } = useWorkbench();
-  const reply = replyOverride || state.messages.findLast(m => m.replyTo === message.id);
-  const run = state.runs.findLast(r => r.queueId === message.id);
+  const { state, openMessage, go, connected, refresh } = useWorkbench();
+  const reply = replyOverride || state.messages.findLast(m => m.replyTo === message.id || m.steeredFrom?.includes(message.id));
+  const run = message.steeredIntoRunId
+    ? state.runs.find(r => r.id === message.steeredIntoRunId)
+    : state.runs.findLast(r => r.queueId === message.id);
   const queued = state.pendingChats.includes(message.id);
+  const steered = !!message.steeredIntoRunId;
+  const steerEntry = steered ? run?.steered?.find(s => s.messageId === message.id) : null;
+  const activeRun = state.runs.findLast(r => r.status === 'running' && !r.background);
+  const activeRequest = activeRun && state.messages.find(m => m.id === activeRun.queueId);
+  const canSteer = queued && !!activeRun && !activeRun.cancelRequested && connected
+    && !activeRequest?.pageContext?.goalMode && !activeRequest?.decisionMatrixId
+    && !message.pageContext?.goalMode && !message.decisionMatrixId;
   const pending = queued || run?.status === 'running';
-  const status = queued ? '排队中' : pending && chatRunStatus(run);
+  const status = queued ? '排队中'
+    : steered && run?.status === 'running' ? (steerEntry?.consumedAt ? '已插话 · ' + chatRunStatus(run) : '即将插话')
+    : pending && chatRunStatus(run);
   return <div className="panel-chat-turn">
     <p>{message.pageContext?.habitTitle && <strong>{message.pageContext.habitTitle} · </strong>}{message.text}</p>
     <div role="status">
@@ -75,6 +86,10 @@ function PanelTurn({ message, replyOverride }) {
         : run?.error || run?.note || '请在对话中查看执行记录'}
     </div>
     <aside>
+      {canSteer && <Button className="text-button" title="不中断当前回复，立即插话并入本轮处理" onClick={async () => {
+        await api('chat/steer', { id: message.id });
+        await refresh();
+      }}>立即发送</Button>}
       {message.pageContext?.habitTitle && <Button className="text-button" onClick={() => go('habits', message.pageContext.targetId)}>核对记录</Button>}
       <Button className="text-button" onClick={() => openMessage(message.id)}>查看对话</Button>
     </aside>

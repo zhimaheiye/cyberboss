@@ -217,6 +217,28 @@ class CodexRpcClient {
     });
   }
 
+  async steerTurn({ threadId, expectedTurnId, text = "", attachments = [], clientUserMessageId = null }) {
+    const normalizedThreadId = normalizeNonEmptyString(threadId);
+    const normalizedTurnId = normalizeNonEmptyString(expectedTurnId);
+    if (!normalizedThreadId || !normalizedTurnId) {
+      throw new Error("turn/steer requires threadId and expectedTurnId");
+    }
+    const input = buildTurnInputPayload({ text, attachments });
+    if (!input.length) {
+      throw new Error("turn/steer requires non-empty input");
+    }
+    const params = {
+      threadId: normalizedThreadId,
+      expectedTurnId: normalizedTurnId,
+      input,
+    };
+    const normalizedMessageId = normalizeNonEmptyString(clientUserMessageId);
+    if (normalizedMessageId) {
+      params.clientUserMessageId = normalizedMessageId;
+    }
+    return this.sendRequest("turn/steer", params);
+  }
+
   async close() {
     this.rejectPending(new Error("Codex client closed"));
     if (this.socket) {

@@ -44,6 +44,13 @@ export default function RunProgress({ run, expanded = false, showLatestUpdate = 
   return <section className="run-progress-panel">
     {running && run.background && <StopBackgroundRun run={run}/>}
     <ExecutionRoute run={run}/>
+    {run.steered?.length > 0 && <div className="hint">
+      <strong>本轮中途插话 · {run.steered.length} 条</strong>
+      {run.steered.map(s => <p key={s.messageId}>
+        <small>{timestamp(s.at)} · {s.consumedAt ? '已并入' : '待当前步结束并入'}</small>
+        {s.text && <> · {s.text}</>}
+      </p>)}
+    </div>}
     <div className="run-metrics"><span><Clock3 size={14}/>总用时 {duration(elapsed)}</span>{running&&<span>最近活动 {duration(idle)} 前</span>}{!connected&&running&&<span>连接已断开，状态可能过期</span>}</div>
     {running&&<div className="run-current" role="status"><LoaderCircle size={15} className="spin"/><div><strong>{['approval','browser_wait'].includes(run.progress?.phase)?phases[run.progress.phase]:current.length?`正在执行：${current.map(s=>s.name).join('、')}`:phases[run.progress?.phase]||'执行中（旧版未记录当前步骤）'}</strong>{current.map(s=><p key={s.id}>{s.summary||s.name} · {duration(now-Date.parse(s.startedAt))}</p>)}</div></div>}
     {run.modelRetry && <p className="progress-warning">Codex 重试 {run.modelRetry.count} 次 · {timestamp(run.modelRetry.at)} · {run.modelRetry.detail}</p>}

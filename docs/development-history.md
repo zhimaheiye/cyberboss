@@ -1,5 +1,16 @@
 # 开发历史
 
+## 2026-12-27 · 聊天排队消息无缝插话（立即发送）
+
+为对话页与页内 AI 入口的排队消息补齐「立即发送」无缝插话能力：
+- Codex RPC 新增 `CodexRpcClient.steerTurn`（依据本机 `codex-cli 0.177.3` 生成的 `TurnSteerParams` / `TurnSteerResponse` Schema），`DesktopAgent.steer` 在不中断当前回合的前提下发送 `turn/steer`，失败不关闭 RPC 连接；流式文本按 `itemId` 分段避免拼接粘连。
+- `ApiAgent.steer` 在当前回合的多轮 tool-calling 循环中安全缓冲并注入用户插话（工具批次完成后、拟答复复核前、复核完成返回前三个边界），并同步将插话原文纳入 `api-review.js` 复核输入。
+- `task-history.js`、`image-materials.js`、`page-actions.js`、`panel.js` 兼容同一回合内通过 `run.steered` 并入的插话消息。
+- `AgentPool.activeChat` / `steerChat`、`DesktopApp.steerChat` 与 `POST /api/chat/steer` 配合 `steeringIds` 防并发重复消费，仅在插话成功后移出 `wake-queue.json`；目标追问与决策评分分析暂不支持中途插话。
+- `Chat.jsx`、`PageAssistant.jsx`、`RunProgress.jsx`、`web/style.css` 展示「立即发送」按钮、插话状态与执行详情记录，`web/sw.js` 升至 `v20`。同步更新 `PRODUCT.md`、`docs/features/daily-workflows.md`、`docs/handoff/CURRENT.md`。
+
+未运行项目测试、类型／语法检查、lint、前端构建、服务重启或浏览器验收。
+
 ## 2026-12-27 · 主 API 任务复核、聊天界面精简、移除副模型并接入本机向量预设
 
 1. **本机 Ollama 向量预设**：`src/desktop/retrieval.js` 与 `web/src/RetrievalSettings.jsx` 新增「填入本机 Ollama」预设（`http://127.0.0.1:11434/v1`、`qwen3-embedding:0.6b`），同步更新 `docs/features/unified-retrieval.md`。

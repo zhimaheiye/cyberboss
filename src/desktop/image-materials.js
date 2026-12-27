@@ -37,11 +37,17 @@ function imagesForNotes(store, names) {
 async function classifyImage(app, args, actor) {
   const {store} = app;
   const run = actor === 'agent' ? currentRun(store) : null;
-  const current = run && !run.background && store.data.messages.find(m=>m.id===run.queueId);
+  const runMessages = run && !run.background ? [
+    store.data.messages.find(m => m.id === run.queueId),
+    ...(run.steered || []).map(s => store.data.messages.find(m => m.id === s.messageId)),
+  ].filter(Boolean) : [];
+  const current = runMessages[0] || null;
   if (actor === 'agent' && !current) throw new Error('图片分类需要用户对话回合');
-  const message = store.data.messages.find(m=>m.id===(args.messageId || current?.id) && m.role==='user');
+  const message = args.messageId
+    ? store.data.messages.find(m => m.id === args.messageId && m.role === 'user')
+    : (runMessages.findLast(m => m.images?.some(i => i.id === args.imageId)) || current);
   if (current && message && (message.topicId || null)!==(current.topicId || null)) throw new Error('请选择这个话题中的图片');
-  if (args.action === 'temporary' && (!current || message !== current)) throw new Error('仅可将本轮收到的图片标记为临时');
+  if (args.action === 'temporary' && (!current || !runMessages.includes(message))) throw new Error('仅可将本轮收到的图片标记为临时');
   const image = message?.images?.find(i => i.id === args.imageId);
   if (!image || image.expiredAt) throw new Error('请选择本轮用户消息中的可用图片');
   if (args.action === 'temporary') {

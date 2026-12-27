@@ -36,7 +36,7 @@ const { Retrieval } = require('./retrieval');
 const { Retention } = require('./retention');
 const { ThreadMaintenance } = require('./thread-maintenance');
 const { Maintenance } = require("./maintenance");
-const { runSummary } = require("./run-progress");
+const { runSummary, preview } = require("./run-progress");
 const { readRunHistory } = require('./run-history');
 const { assessVerification, deferVerification } = require('./verification');
 const { BrowserBridge } = require("./browser");
@@ -84,7 +84,7 @@ class DesktopApp {
     this.notifications = new Notifications(this.store, changed, this.breathing);
     this.checkingReminderJobs = new Set();
     this.agent = new AgentPool({ config, store: this.store, toolNames: [], changed, app: this });
-    this.lanes = new Set(); this.stopped = false; this.taskRevision = 0;
+    this.lanes = new Set(); this.steeringIds = new Set(); this.stopped = false; this.taskRevision = 0;
   }
   async start() {
     this.moraine.start();
@@ -214,6 +214,59 @@ class DesktopApp {
     this.changed();
     return { stopped: true };
   }
+  async steerChat(id) {
+    if (typeof id !== 'string' || !id.trim()) throw new Error('缺少消息编号');
+    if (this.steeringIds.has(id)) throw new Error('正在立即发送这条消息，请稍候');
+    const message = this.store.data.messages.find(m => m.id === id && m.role === 'user');
+    if (!message) throw new Error('消息不存在');
+    if (message.steeredIntoRunId) return { steered: true, runId: message.steeredIntoRunId, alreadySteered: true };
+    const entry = this.queue.peekForAccount('desktop').find(item => item.id === id);
+    if (!entry) {
+      if (this.store.data.runs.some(r => r.queueId === id && r.status === 'running')) {
+        return { steered: false, alreadyRunning: true };
+      }
+      throw new Error('这条消息已不在排队中，请刷新查看状态');
+    }
+    if (JSON.parse(entry.text).background !== false) throw new Error('仅支持对排队中的对话消息立即插话');
+    const active = this.agent.activeChat();
+    if (!active || active.run?.status !== 'running') {
+      void this.pump();
+      throw new Error('当前没有正在回复的对话，排队消息将自动开始处理');
+    }
+    if (active.run.cancelRequested) throw new Error('当前回复正在停止，无法插话');
+    const primary = this.store.data.messages.find(m => m.id === active.run.queueId);
+    if (primary?.pageContext?.goalMode || message.pageContext?.goalMode) {
+      throw new Error('目标追问模式暂不支持中途插话，消息将按顺序处理');
+    }
+    if (primary?.decisionMatrixId || message.decisionMatrixId) {
+      throw new Error('决策评分分析暂不支持中途插话，消息将按顺序处理');
+    }
+    this.steeringIds.add(id);
+    try {
+      const attachments = resolveChatAttachments(this.store.dir, message.images || []);
+      const steerResult = await this.agent.steerChat(message, attachments);
+      const now = new Date().toISOString();
+      this.queue.remove(id);
+      message.steeredIntoRunId = active.run.id;
+      message.steeredAt = now;
+      active.run.steered ||= [];
+      if (!active.run.steered.some(item => item.messageId === id)) {
+        active.run.steered.push({
+          messageId: id,
+          at: now,
+          consumedAt: steerResult.consumedAt || null,
+          mode: steerResult.mode,
+          text: preview(message.text || (attachments.length ? '[图片]' : ''), 400),
+        });
+      }
+      this.store.save();
+      this.changed();
+      return { steered: true, runId: active.run.id, mode: steerResult.mode, queuedInTurn: !steerResult.consumedAt };
+    } finally {
+      this.steeringIds.delete(id);
+      if (!this.stopped) void this.pump();
+    }
+  }
   deliverScheduledReminder(job, triggerId, note = '已进入提醒收件箱') {
     if (this.store.data.messages.some(message => message.triggerId === triggerId)) return;
     this.notifications.add(job.notificationText || job.title, 'reminder', { jobId: job.id, triggerId });
@@ -313,7 +366,7 @@ class DesktopApp {
     let execution, advanced = false;
     try {
       const pending = this.queue.peekForAccount("desktop");
-      const entry = pending.find(m => (JSON.parse(m.text).background !== false) === background);
+      const entry = pending.find(m => (JSON.parse(m.text).background !== false) === background && !this.steeringIds.has(m.id));
       if (!entry) return;
       const input = JSON.parse(entry.text);
       if (entry.id.startsWith("checkin@") && !this.store.data.settings.checkinEnabled) { this.queue.remove(entry.id); return; }
@@ -389,6 +442,7 @@ class DesktopApp {
             run.notificationDecision.suppression = !allowed ? '提醒冷却间隔内' : '任务状态、静默或有效窗口限制';
           }
         } else this.store.add("messages", { role: "assistant", text: reply, kind: "chat", replyTo: entry.id,
+          ...(run.steered?.length ? { steeredFrom: run.steered.map(s => s.messageId) } : {}),
           topicId: this.store.data.chatTopicId || null, unread: false });
         if (job) { job.lastRunAt = run.finishedAt; job.lastError = job.status === 'blocked' ? job.blocker?.evidence || job.lastError : run.status === 'incomplete' ? run.note : ""; }
       } catch (error) {

@@ -45,11 +45,53 @@ async function userContent(app, run, text) {
   return parts;
 }
 
+async function steerUserContent(app, message) {
+  const images = message.images || [];
+  const extra = {};
+  if (message.panelDate) extra.controlPanel = { selectedDate: message.panelDate, sentAt: message.createdAt, requestId: message.id };
+  if (message.pageContext) extra.pageContext = { ...message.pageContext, sentAt: message.createdAt };
+  if (images.length) extra.currentImages = images.map(({ id, name }) => ({ id, name }));
+  const body = message.text || (images.length ? '请查看我补充发来的图片。' : '');
+  const text = '【用户中途插话补充，请结合以下最新要求调整当前处理与回复】\n' + body
+    + (Object.keys(extra).length ? '\n\n补充上下文数据：' + JSON.stringify(extra) : '');
+  if (!images.length) return text;
+  const parts = [{ type: 'text', text }];
+  for (const image of images) {
+    const { type, bytes } = await readChatImage(app.store.dir, image.id);
+    parts.push({ type: 'image_url', image_url: { url: 'data:' + type + ';base64,' + bytes.toString('base64') } });
+  }
+  return parts;
+}
+
 class ApiAgent {
   constructor(app) { this.app = app; this.active = null; this.approvals = []; }
   view() { return { busy: !!this.active, background: !!this.active?.background, startedAt: this.active?.startedAt,
     text: this.active?.text || '', approvals: [], models: [] }; }
   cancel() { if (this.active) { this.active.run.cancelRequested = true; this.active.controller.abort(); } }
+  async steer(message) {
+    const active = this.active;
+    if (!active || active.background || active.finalizing || active.run?.cancelRequested) {
+      throw new Error('当前回复即将结束或已停止，排队消息将自动按序处理');
+    }
+    const content = await steerUserContent(this.app, message);
+    if (this.active !== active || active.finalizing || active.run?.cancelRequested) {
+      throw new Error('当前回复已接近完成，排队消息将自动接续处理');
+    }
+    const now = new Date().toISOString();
+    const record = {
+      messageId: message.id,
+      at: now,
+      consumedAt: null,
+      mode: 'api_mid_turn',
+      text: preview(message.text || (message.images?.length ? '[图片]' : ''), 400),
+    };
+    active.run.steered ||= [];
+    if (!active.run.steered.some(item => item.messageId === message.id)) {
+      active.run.steered.push(record);
+    }
+    active.pendingSteers.push({ id: message.id, content, record });
+    return { mode: 'api_mid_turn', consumedAt: null, record };
+  }
   async run(text, { run, config } = {}) {
     if (this.active) throw new Error('主 API 正在执行另一项工作');
     const app = this.app, label = '主 API', client = app.mainApi, c = config || client.config();
@@ -58,7 +100,7 @@ class ApiAgent {
     let repair = null;
     const controller = new AbortController();
     const chat = !run.background;
-    this.active = { run, background: !chat, startedAt: new Date().toISOString(), controller, text: '' };
+    this.active = { run, background: !chat, startedAt: new Date().toISOString(), controller, text: '', pendingSteers: [], finalizing: false };
     const ensureActive = () => {
       if (controller.signal.aborted || run.cancelRequested) throw new Error(`${label} 执行已停止或达到时限`);
       if (repair ? !eligible(app, run, reviewMode) : run.jobId && app.jobs.list().find(j => j.id === run.jobId)?.status !== 'active') {
@@ -84,7 +126,21 @@ class ApiAgent {
         : '这是后台执行，只输出指定的 JSON。无法完成时返回 {"action":"handoff","reason":"具体缺口及已执行动作"}。';
       const messages = [{ role: 'system', content: `${instructions}\n\n当前浏览器技能参考：\n${browserGuide}\n${mode}` },
         { role: 'user', content: await userContent(app, run, text) }];
-      for (let round = 0; round < c.maxRounds; round++) {
+      let maxRounds = c.maxRounds;
+      const drainSteers = () => {
+        if (!chat || !this.active?.pendingSteers.length) return false;
+        const batch = this.active.pendingSteers.splice(0);
+        const now = new Date().toISOString();
+        for (const item of batch) {
+          messages.push({ role: 'user', content: item.content });
+          item.record.consumedAt = now;
+        }
+        maxRounds = Math.min(c.maxRounds + 8, maxRounds + 2);
+        app.store.save();
+        app.changed();
+        return true;
+      };
+      for (let round = 0; round < maxRounds; round++) {
         ensureActive();
         run.progress = { phase: 'model', lastEventAt: new Date().toISOString() }; run.updatedAt = run.progress.lastEventAt;
         run.routing.requests = round + 1; app.store.save(); app.changed();
@@ -97,13 +153,22 @@ class ApiAgent {
         const message = result.message, calls = message.tool_calls || [];
         if (!Array.isArray(calls) || calls.length > 30) throw new Error(`${label} 返回的工具调用数量或格式无效`);
         if (!calls.length) {
+          if (chat && this.active.pendingSteers.length) {
+            if (typeof message.content === 'string' && message.content.trim()) {
+              messages.push({ role: 'assistant', content: message.content.trim() });
+            }
+            repair = null;
+            if (run.apiReview) delete run.apiReview;
+            drainSteers();
+            continue;
+          }
           if (typeof message.content !== 'string' || !message.content.trim()) throw new Error(`${label} 未返回结论`);
           let content = message.content.trim();
           if (!repair) {
             const reviewed = await reviewResult({ app, run, client, config: c, signal: controller.signal, ensureActive,
               mode: reviewMode, text, input: messages[1].content, content, writes, undos, catalog });
             if (typeof reviewed === 'string') content = reviewed;
-            else if (round + 1 < c.maxRounds) {
+            else if (round + 1 < maxRounds) {
               repair = repairTools(reviewed, catalog, callsMade, undos, undoTool, ensureActive);
               messages.push({ role: 'assistant', content }, { role: 'user', content: repair.prompt });
               continue;
@@ -117,6 +182,14 @@ class ApiAgent {
             if (chat && run.apiReview.status === 'uncertain') content += '\n\n复核未能确认修正结果，请查看执行详情。';
           }
           ensureActive();
+          if (chat && this.active.pendingSteers.length) {
+            messages.push({ role: 'assistant', content });
+            repair = null;
+            delete run.apiReview;
+            drainSteers();
+            continue;
+          }
+          if (chat) this.active.finalizing = true;
           this.active.text = content;
           if (chat) return content;
           const reply = content.replace(/^```(?:json)?\s*([\s\S]*?)\s*```$/, '$1');
@@ -177,8 +250,9 @@ class ApiAgent {
           app.store.save(); app.changed();
           messages.push({ role: 'tool', tool_call_id: call.id, content: preview(output, 24000) });
         }
+        drainSteers();
       }
-      throw new Error(`${label} 已达到 ${c.maxRounds} 次模型请求上限，任务尚未结束`);
+      throw new Error(`${label} 已达到 ${maxRounds} 次模型请求上限，任务尚未结束`);
     } finally {
       if (run.apiReview?.status === 'repairing') run.apiReview.status = run.cancelRequested ? 'cancelled' : 'failed';
       clearTimeout(timer); finishProgress(run); this.active = null; app.store.save(); app.changed();

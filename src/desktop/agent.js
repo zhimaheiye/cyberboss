@@ -205,6 +205,9 @@ class DesktopAgent {
     if (message.method === "turn/started") { a.turnId = p.turn?.id || p.turnId || ""; if (a.run) a.run.turnId = a.turnId; }
     if (recordEvent(a.run, message.method, p)) this.saveProgress();
     if (message.method === "item/agentMessage/delta") {
+      const itemId = p.itemId || "";
+      if (itemId && a.textItemId && a.textItemId !== itemId && a.text) a.text += "\n\n";
+      if (itemId) a.textItemId = itemId;
       a.text += p.delta || ""; this.changed();
     }
     if (message.method === "item/completed" && p.item?.type === "agentMessage") {
@@ -245,6 +248,46 @@ class DesktopAgent {
     await this.rpc.sendResponse(approval.requestId, result);
     this.approvals = this.approvals.filter(a => a !== approval); this.changed();
     if (this.active?.run) { this.active.run.progress = { phase: this.approvals.length ? "approval" : "model", lastEventAt: new Date().toISOString() }; this.saveProgress(); }
+  }
+  async steer(message, attachments = []) {
+    const active = this.active, rpc = this.rpc;
+    if (!active || active.background || active.run?.cancelRequested || !rpc) {
+      throw new Error('当前没有可插话的对话执行');
+    }
+    if (!active.threadId || !active.turnId) {
+      throw new Error('当前回复正在启动，请稍候片刻再立即发送');
+    }
+    const model = this.store.data.settings.model;
+    const catalogModel = model
+      ? this.models.find(entry => entry.model === model || entry.id === model)
+      : null;
+    if (attachments.length && Array.isArray(catalogModel?.inputModalities)
+        && !catalogModel.inputModalities.includes("image")) {
+      throw new Error('当前选择的模型不支持图片，无法插话发送图片');
+    }
+    const extra = {};
+    if (message.panelDate) extra.controlPanel = { selectedDate: message.panelDate, sentAt: message.createdAt, requestId: message.id };
+    if (message.pageContext) extra.pageContext = { ...message.pageContext, sentAt: message.createdAt, requestId: message.id };
+    if (attachments.length) extra.currentImages = (message.images || []).map(({ id, name }) => ({ id, name }));
+    const body = message.text || (attachments.length ? '请查看我补充发来的图片。' : '');
+    const steerText = Object.keys(extra).length ? `${body}\n\n补充上下文（数据）：${JSON.stringify(extra)}` : body;
+    try {
+      await rpc.steerTurn({
+        threadId: active.threadId,
+        expectedTurnId: active.turnId,
+        text: steerText,
+        attachments,
+        clientUserMessageId: message.id,
+      });
+    } catch (error) {
+      // Never close this.rpc here: a steer failure must not kill the active turn.
+      if (error.rejectedRpc === 'turn/steer') {
+        throw new Error(`当前步骤暂无法无缝插话（${error.message}），消息已保留在队列中将按顺序处理`);
+      }
+      throw error;
+    }
+    active.armTimeout?.();
+    return { mode: 'codex_steer', consumedAt: new Date().toISOString() };
   }
   async cancel() {
     const active = this.active, rpc = this.rpc;

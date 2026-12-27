@@ -21,7 +21,11 @@ function pageContext(input) {
 
 function chatRequest(app) {
   const run = currentRun(app.store);
-  const message = run && !run.background && app.store.data.messages.find(m => m.id === run.queueId && m.role === 'user');
+  const runMessages = run && !run.background ? [
+    app.store.data.messages.find(m => m.id === run.queueId && m.role === 'user'),
+    ...(run.steered || []).map(s => app.store.data.messages.find(m => m.id === s.messageId && m.role === 'user')),
+  ].filter(Boolean) : [];
+  const message = runMessages.findLast(m => m.pageContext) || runMessages[0];
   if (!message) throw new Error('请从工作台对话发起这项操作');
   return message;
 }

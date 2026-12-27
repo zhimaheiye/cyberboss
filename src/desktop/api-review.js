@@ -135,8 +135,14 @@ async function reviewResult({ app, run, client, config, signal, ensureActive, mo
     if (run.background) {
       try { action = JSON.parse(content.replace(/^```(?:json)?\s*([\s\S]*?)\s*```$/, '$1')); } catch { /* Review the invalid draft too. */ }
     }
-    const request = run.jobId ? app.jobs.list().find(j => j.id === run.jobId)?.instructions
+    const primaryRequest = run.jobId ? app.jobs.list().find(j => j.id === run.jobId)?.instructions
       : app.store.data.messages.find(m => m.id === run.queueId && m.role === 'user')?.text;
+    const steeredTexts = !run.jobId && run.steered?.length
+      ? run.steered.map(s => app.store.data.messages.find(m => m.id === s.messageId && m.role === 'user')?.text).filter(Boolean)
+      : [];
+    const request = steeredTexts.length
+      ? [primaryRequest, ...steeredTexts.map(t => `[用户中途插话补充]：\n${t}`)].filter(Boolean).join('\n\n')
+      : primaryRequest;
     const canRepair = mode === 'repair' && !!request;
     const targets = canRepair ? [...writes.values()].slice(-10) : [];
     const steps = run.steps || [], limit = Math.max(120, Math.min(2000, Math.floor(22000 / Math.max(1, steps.length))));

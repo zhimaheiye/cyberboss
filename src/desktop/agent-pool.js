@@ -60,6 +60,17 @@ class AgentPool {
     }
     return { runId: id, requested: true };
   }
+  activeChat() {
+    if (this.mainChat.active) return { agent: this.mainChat, mode: 'api', run: this.mainChat.active.run };
+    if (this.chat.active) return { agent: this.chat, mode: 'codex', run: this.chat.active.run };
+    return null;
+  }
+  async steerChat(message, attachments = []) {
+    const active = this.activeChat();
+    if (!active) throw new Error('当前没有正在回复的对话');
+    if (active.mode === 'api') return this.mainChat.steer(message);
+    return this.chat.steer(message, attachments);
+  }
   cancelChat() {
     return this.mainChat.active ? this.mainChat.cancel() : this.chat.cancel();
   }
