@@ -82,13 +82,13 @@ function similarTopic(a, b) {
 }
 
 function templateText(activityType, topic, interludes, companions) {
-  if (activityType === 'media' && (!topic || topic === '视频播放')) {
-    return '有视频在播放，未观察到其他操作。';
+  if (activityType === 'media' && (!topic || topic === '视频播放' || topic === '媒体播放')) {
+    return '有媒体在播放，未观察到其他操作。';
   }
   if (activityType === 'private') {
     return '使用了隐私应用。';
   }
-  let base = topic ? `在${topic}` : `进行了${activityType || '活动'}`;
+  let base = topic ? (/^(用手机|在|使用|浏览)/.test(topic) ? topic : `在${topic}`) : `进行了${activityType || '活动'}`;
   if (interludes && interludes.length) {
     const labels = [...new Set(interludes.map(i => i.topic || i.activity_type).filter(Boolean))].slice(0, 2);
     if (labels.length) base += `，中间${labels.join('、')}`;
@@ -211,6 +211,8 @@ class LifeLog {
       endAt: partial.endAt || null,
       kind: partial.kind || 'sample',
       process: partial.process || '',
+      page: partial.page || '',
+      switched: !!partial.switched,
       device: partial.device || 'local',
       private: !!partial.private,
       idleMs: Number(partial.idleMs) || 0,
@@ -246,22 +248,6 @@ class LifeLog {
     const list = this.readObservations();
     const next = list.filter(o => o.id !== id);
     if (next.length !== list.length) this.rewriteObservations(next);
-  }
-
-  extendLastObservation(ts, dropObsId) {
-    const list = this.readObservations();
-    const dropIdx = list.findIndex(o => o.id === dropObsId);
-    if (dropIdx !== -1) list.splice(dropIdx, 1);
-    let updated = null;
-    for (let i = list.length - 1; i >= 0; i--) {
-      if (list[i].kind === 'sample' && list[i].device === 'local') {
-        list[i].endAt = new Date(ts).toISOString();
-        updated = list[i];
-        break;
-      }
-    }
-    this.rewriteObservations(list);
-    return updated;
   }
 
   pendingVisionStats() {
@@ -379,22 +365,22 @@ class LifeLog {
   // ---- Dynamic segmentation ----
 
   resegment(fromTs = 0) {
-    const minTs = Math.max(0, (toMs(fromTs) || 0) - 2 * 60 * 60 * 1000);
+    let minTs = Math.max(0, (toMs(fromTs) || 0) - 2 * 60 * 60 * 1000);
     const preserved = [];
     const oldCandidates = [];
     for (const seg of this.segments) {
       const segEnd = toMs(seg.end) ?? Date.now();
-      const locked = seg.userEdited || seg.open || (seg.sources?.length === 1 && seg.sources[0] === 'voice');
+      const locked = seg.userEdited || seg.open || !seg.sources?.includes('local');
       if (locked || segEnd < minTs) {
         preserved.push(seg);
       } else {
         oldCandidates.push(seg);
+        minTs = Math.min(minTs, toMs(seg.start) ?? minTs);
       }
     }
 
     const obs = this.readObservations()
-      .filter(o => o.status === 'ready' && o.analysis && !this.isTombstoned(toMs(o.at)))
-      .filter(o => (toMs(o.at) || 0) >= minTs)
+      .filter(o => o.analysis && (toMs(o.at) || 0) >= minTs && !this.isTombstoned(o.at))
       .sort((a, b) => toMs(a.at) - toMs(b.at));
 
     const generated = [];
@@ -405,15 +391,17 @@ class LifeLog {
     const closeCurrent = () => {
       if (!current) return;
       generated.push(current);
+      if (current.hasPendingInterlude) generated.push(current.hasPendingInterlude);
       current = null;
     };
 
     for (const o of obs) {
       const sMs = toMs(o.at);
-      const eMs = Math.max(sMs + DEFAULT_SAMPLE_SPAN_MS, toMs(o.endAt) || sMs + DEFAULT_SAMPLE_SPAN_MS);
+      const eMs = Math.max(sMs + (o.page ? 15_000 : DEFAULT_SAMPLE_SPAN_MS), toMs(o.endAt) || 0);
       const a = o.analysis;
 
-      if (a.activity_type === 'idle' || a.activity_type === 'locked' || a.interaction === 'none') {
+      if (a.activity_type === 'idle' || a.activity_type === 'locked' || (a.interaction === 'none' && !a.media_playing)) {
+        if (a.activity_type === 'locked' || a.activity_type === 'idle') closeCurrent();
         if (lastIdleAt === null) lastIdleAt = sMs;
         if (current && sMs - lastActiveMs >= MAX_IDLE_GAP_MS) {
           closeCurrent();
@@ -438,6 +426,7 @@ class LifeLog {
       const span = { device: o.device || 'local', start: new Date(sMs).toISOString(), end: new Date(eMs).toISOString() };
       const hasMedia = !!a.media_playing || (Array.isArray(o.media) && o.media.length > 0);
       const isMediaOnly = a.activity_type === 'media' && a.interaction === 'passive';
+      if (current && (a.activity_type === 'private') !== (current.activity_type === 'private')) closeCurrent();
 
       if (!current) {
         current = {
@@ -480,6 +469,7 @@ class LifeLog {
         if (current.hasPendingInterlude) {
           const p = current.hasPendingInterlude;
           if (p.endMs - p.startMs <= MAX_INTERLUDE_MS) {
+            current.companions.push(...p.companions);
             current.interludes.push({
               activity_type: p.activity_type,
               topic: p.topic,
@@ -488,6 +478,7 @@ class LifeLog {
             });
           } else {
             // Interlude lasted too long: split into its own segment.
+            current.hasPendingInterlude = null;
             closeCurrent();
             generated.push(p);
             current = {
@@ -532,11 +523,10 @@ class LifeLog {
         const p = current.hasPendingInterlude;
         p.endMs = Math.max(p.endMs, eMs);
         p.spans.push(span);
+        if (hasMedia) p.companions.push({ start: span.start, end: span.end, kind: 'media' });
         p.sources.add(o.device === 'local' ? 'local' : 'veglia');
         if (p.endMs - p.startMs > MAX_INTERLUDE_MS) {
           closeCurrent();
-          generated.push(p);
-          current = null;
         }
       } else {
         const p = current.hasPendingInterlude;
@@ -591,6 +581,7 @@ class LifeLog {
         text: best?.userEdited ? best.text : genText,
         generatedText: genText,
         narrativeDone: false,
+        ...(best?.interpretation && best.start === startIso ? { interpretation: best.interpretation } : {}),
         feeling: best?.feeling || '',
         userEdited: !!best?.userEdited,
         uncertain: !!g.uncertain,
@@ -603,8 +594,16 @@ class LifeLog {
     });
 
     this.segments = [...preserved, ...rebuilt].sort((a, b) => toMs(a.start) - toMs(b.start));
+    // Device history arrives independently. Replay it when the local spans
+    // underneath it change, including after a late frame is analysed.
+    for (const old of oldCandidates) {
+      if (!old.sources?.includes('veglia')) continue;
+      for (const sp of old.deviceEvents || old.spans || []) {
+        if (sp.device && sp.device !== 'local' && sp.device !== 'voice') this.mergeDeviceSpans(sp.device, [sp], false);
+      }
+    }
+    this.segments.sort((a, b) => toMs(a.start) - toMs(b.start));
     this.recomputeLifeDays();
-    this.saveSegments();
     return this.segments;
   }
 
@@ -612,19 +611,6 @@ class LifeLog {
     for (const seg of this.segments) {
       seg.lifeDay = this.lifeDayOf(seg.start);
     }
-    this.saveSegments();
-  }
-
-  nextSegmentForNarrative() {
-    return this.segments.find(s => !s.userEdited && !s.open && !s.narrativeDone && s.sources?.includes('local')) || null;
-  }
-
-  applyNarrative(id, text) {
-    const seg = this.segments.find(s => s.id === id);
-    if (!seg || seg.userEdited) return;
-    seg.generatedText = text;
-    seg.text = text;
-    seg.narrativeDone = true;
     this.saveSegments();
   }
 
@@ -892,18 +878,24 @@ class LifeLog {
     return changed;
   }
 
-  mergeDeviceSpans(device, spans) {
+  mergeDeviceSpans(device, spans, publish = true) {
     if (!spans || !spans.length) return false;
     let touched = false;
     for (const sp of spans) {
       const sMs = toMs(sp.start);
       const eMs = toMs(sp.end);
       if (sMs === null || eMs === null || eMs <= sMs) continue;
-      if (this.isTombstoned(sMs)) continue;
-      const ovSeg = this.segments.find(seg => !seg.open && overlapMs(toMs(seg.start) || 0, toMs(seg.end) || 0, sMs, eMs) > 0);
+      if (this.tombstones.some(t => ['activity','all',undefined].includes(t.kind) &&
+        overlapMs(toMs(t.start), toMs(t.end), sMs, eMs))) continue;
+      if (this.segments.some(seg => seg.userEdited && overlapMs(toMs(seg.start), toMs(seg.end), sMs, eMs))) continue;
+      const event = { device, start: sp.start, end: sp.end, activity_type: sp.activity_type || 'device', topic: sp.topic || '使用其他设备' };
+      const ovSeg = this.segments.find(seg => !seg.open && !seg.userEdited &&
+        (seg.activity_type === 'private') === (event.activity_type === 'private') &&
+        overlapMs(toMs(seg.start) || 0, toMs(seg.end) || 0, sMs, eMs) > 0);
       if (ovSeg) {
-        const exists = (ovSeg.spans || []).some(x => x.device === device && toMs(x.start) === sMs && toMs(x.end) === eMs);
+        const exists = (ovSeg.deviceEvents || []).some(x => x.device === device && toMs(x.start) === sMs && toMs(x.end) === eMs && x.activity_type === event.activity_type);
         if (!exists) {
+          (ovSeg.deviceEvents ||= []).push(event);
           ovSeg.spans = mergeAdjacentSpans([...(ovSeg.spans || []), { device, start: new Date(sMs).toISOString(), end: new Date(eMs).toISOString() }]);
           if (!ovSeg.sources.includes('veglia')) ovSeg.sources.push('veglia');
           touched = true;
@@ -921,7 +913,8 @@ class LifeLog {
           narrativeDone: true,
           feeling: '',
           userEdited: false,
-          uncertain: false,
+          uncertain: true,
+          deviceEvents: [event],
           spans: [{ device, start: new Date(sMs).toISOString(), end: new Date(eMs).toISOString() }],
           interludes: [],
           companions: [],
@@ -931,7 +924,7 @@ class LifeLog {
         touched = true;
       }
     }
-    if (touched) {
+    if (touched && publish) {
       this.segments.sort((a, b) => toMs(a.start) - toMs(b.start));
       this.saveSegments();
       this.bumpRevision();
@@ -1153,15 +1146,39 @@ class LifeLog {
     const rStart = toMs(range.start);
     const rEnd = toMs(range.end);
 
+    const samples = [];
+    for (const o of this.readObservations()) {
+      if (o.kind !== 'sample' || o.device !== 'local' || o.private) continue;
+      const ms = toMs(o.at);
+      if (ms >= rStart && ms < rEnd) samples.push({ ms, image: !!o.visionAt, switched: !!o.switched });
+    }
+    samples.sort((a,b) => a.ms - b.ms);
     const segments = this.segments.filter(seg => {
       if (seg.lifeDay === targetDay) return true;
       const s = toMs(seg.start);
       const e = toMs(seg.end);
       return s !== null && e !== null && s >= rStart && s < rEnd;
-    }).map(seg => ({
-      ...seg,
-      durationMinutes: Math.max(0, Math.round(unionDuration(seg.spans?.length ? seg.spans : [{ start: seg.start, end: seg.end }]) / 60000)),
-    }));
+    }).map(seg => {
+      const start = toMs(seg.start), end = toMs(seg.end);
+      const basis = { windows: 0, images: 0, switches: 0, devices: !!seg.sources?.includes('veglia') };
+      if (seg.sources?.includes('local') && seg.activity_type !== 'private') {
+        let left = 0, right = samples.length;
+        while (left < right) {
+          const mid = (left + right) >>> 1;
+          if (samples[mid].ms < start) left = mid + 1;
+          else right = mid;
+        }
+        for (let i = left; i < samples.length && samples[i].ms < end; i++) {
+          basis.windows++;
+          if (samples[i].image) basis.images++;
+          if (samples[i].switched) basis.switches++;
+        }
+      }
+      return {
+        ...seg, basis,
+        durationMinutes: Math.max(0, Math.round(unionDuration(seg.spans?.length ? seg.spans : [{ start: seg.start, end: seg.end }]) / 60000)),
+      };
+    });
 
     const sleep = this.sleepRecords.filter(s => {
       if (s.removed) return false;
@@ -1185,13 +1202,16 @@ class LifeLog {
     const vision = this.app.activityVision?.view() || { state: 'idle' };
     const sources = this.app.lifeSources?.view() || { status: {} };
 
+    const interpretations = this.app.activityInference?.visible(segments) || [];
+    for (const seg of segments) delete seg.interpretation;
     return {
       lifeDay: targetDay,
       range,
       segments,
+      interpretations,
       sleep,
       plans,
-      status: { capture, vision, sources: sources.status },
+      status: { capture, vision, inference: this.app.activityInference?.view(), sources: sources.status },
       bindings: sources.bindings,
       recentUndo: this.undoEntries.slice(-5).map(u => ({ id: u.id, label: u.label, at: u.at })),
     };

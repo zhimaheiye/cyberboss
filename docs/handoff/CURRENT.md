@@ -4,6 +4,10 @@
 
 ## 当前批次
 
+生活时间线已分开记录前台线索与低频截图。增加内存、队列保护，应用排除确认与恢复，多设备证据保留，以及可选的主 API 脱敏整段推测（仅 API Key 模式，无工具，默认关闭）。见[活动记录](../features/personal-activity-plan.md)。缓存版本 v22。未运行测试、语法检查、构建、重启或界面验收。下次启动并刷新后关注浏览器标签切换、媒体信号、低内存时停止新增截图、原积压消化和整段推测的准确性。
+
+## 上一批次
+
 已修复自动活动记录的三处根因（`src/desktop/activity-capture.ps1`、`activity-capture.js`、`life-sources.js`、`life-log.js`、`tools.js`、`templates/desktop-instructions.md`、`web/src/LifeTimeline.jsx`、`web/src/Records.jsx`、`web/sw.js` 升至 `v21`）：
 1. **本机采集死锁**：Windows PowerShell 5.1 中 `[Console]::In.ReadLineAsync()` 在 `SyncTextReader` 上同步阻塞主线程导致从不输出采样；改用 C# `ConcurrentQueue` + 后台读取线程，加上 `$ProgressPreference='SilentlyContinue'`，补齐 `lastSampleAt` 状态区分（「启动中（尚无采样）」与「记录中」+ 最近采样时间），并在 `status: 'ready'` 观察或同帧延长后按需触发 `resegment`。
 2. **Veglia 多设备解析与工具调用**：按实测 `vegila` 返回格式重写快照/事件解析（`get_context`、`get_phone_activity`、`get_devices_activity`、`get_device_activity`），加入基于在线 PID + 前台进程名的本机设备识别去重与隐私泛化，状态栏透出活动片段数与 `partial` 提示。

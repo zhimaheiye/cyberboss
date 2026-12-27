@@ -14,6 +14,7 @@ const { Foreground } = require('./foreground');
 const { LifeLog } = require('./life-log');
 const { ActivityCapture } = require('./activity-capture');
 const { ActivityVision } = require('./activity-vision');
+const { ActivityInference } = require('./activity-inference');
 const { LifeSources } = require('./life-sources');
 const { PromptPreferences } = require('./prompt-preferences');
 const { saveChatImages, removeChatImages, resolveChatAttachments } = require("./chat-images");
@@ -77,6 +78,7 @@ class DesktopApp {
     this.retention = new Retention(this);
     this.threadMaintenance = new ThreadMaintenance(this);
     this.mainApi = new MainApi(this.store, changed, this);
+    this.activityInference = new ActivityInference(this);
     this.moraine = new Moraine(changed);
     this.toolbox.resolve = (ref, collections) => this.retrieval.sources.read(ref, collections);
     this.tools = new DesktopTools({ store: this.store, jobs: this.jobs, todo: this.todo, taskHistory: this.taskHistory, maintenance: this.maintenance,
@@ -95,6 +97,7 @@ class DesktopApp {
     this.foreground.sync();
     this.activityCapture.sync();
     this.activityVision.start();
+    this.activityInference.start();
     this.lifeSources.start();
     this.noticeJobExceptions();
     this.timer = setInterval(() => this.tick().catch(error => { this.error = error.message; this.changed(); }), 15000);
@@ -107,7 +110,7 @@ class DesktopApp {
       .filter(entry => JSON.parse(entry.text).background === false).map(entry => entry.id);
     return { settings: d.settings, mainApi: this.mainApi.view(), jobs: d.jobs, work: this.work.overview(), runs: d.runs.slice(-200).map(runSummary), messages: d.messages.slice(-300),
       pendingChats, panelItems: orderedPanelItems(d), inbox: inboxSummary(d.messages), foreground:this.foreground.view(), maintenance: this.maintenance.view(), breathing: this.breathing.view(),
-      activity: { capture: this.activityCapture.view(), vision: this.activityVision.view(), sources: this.lifeSources.view().status },
+      activity: { capture: this.activityCapture.view(), vision: this.activityVision.view(), inference: this.activityInference.view(), sources: this.lifeSources.view().status },
       learnedSkills: this.skills.invoke({ action: "list" }),
       ...observationViews(d.observations), agent: this.agent.view(), taskService: { url: this.todo.url, error: this.todo.error },
       memoryDir: path.join(this.store.dir, "memory"), stateDir: this.store.dir, error: [this.fileError,this.error].filter(Boolean).join(' · '),
@@ -521,6 +524,7 @@ class DesktopApp {
     this.foreground.stop();
     this.activityCapture.stop();
     this.activityVision.stop();
+    this.activityInference.stop();
     this.lifeSources.stop();
     this.moraine.close();
     this.retrieval.cancel();

@@ -237,10 +237,21 @@ async function startDesktop(config) {
               app.activityCapture.sync();
               app.pageRevisions.life = (app.pageRevisions.life || 0) + 1;
               result = app.lifeLog.view(body.day);
-            } else if (act === 'excludeApp') {
-              result = { excludedApps: app.lifeLog.excludeApp(body.app || app.activityCapture.lastProcess) };
-              app.pageRevisions.life = (app.pageRevisions.life || 0) + 1;
-              app.changed();
+            } else if (act === 'excludeApp' || act === 'restoreApp') {
+              if (auth && act === 'restoreApp') throw new Error('请在生活时间线恢复应用记录');
+              if (!body.app || body.app === '隐私应用') throw new Error('请选择具体应用');
+              app.activityInference.cancel();
+              result = { excludedApps: act === 'excludeApp' ? app.lifeLog.excludeApp(body.app) : app.lifeLog.removeExcludedApp(body.app) };
+              app.lifeLog.bumpRevision();
+            } else if (act === 'activityInference') {
+              if (auth || typeof body.enabled !== 'boolean') throw new Error('请在生活时间线设置整段判断');
+              const log = app.lifeLog;
+              const config = { ...log.sourcesConfig, activityInference: body.enabled };
+              require('./store').writeJson(log.sourcesFile, config);
+              log.sourcesConfig = config;
+              app.activityInference.cancel();
+              log.bumpRevision();
+              result = app.activityInference.view();
             } else if (act === 'retrySource') {
               await app.lifeSources.retry(body.target);
               result = app.lifeLog.view(body.day);

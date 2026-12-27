@@ -28,6 +28,8 @@
 | search/ | settings.json 含接口设置与密钥，vectors.json 为派生索引。批量迁移后可按需在检索设置更新索引，留意所配置接口的数据发送范围 |
 | endpoint.json、opentodo-credentials.json、main-api/、旧 magpie/、*.dpapi | 服务令牌、登录信息或受当前用户保护的材料。旧副模型目录已停用，仍可能有密钥。只在本机私密保存，换机后可能需要重新授权。endpoint.json 由服务启动生成 |
 
+生活时间线沿用原格式与记录 ID。`life/sources.json` 的 `activityInference` 为可选布尔值，默认关闭。`activityLabels` 可将固定类别映射到只在本机匹配的关键词数组，例如 `{"学习":["练习题"]}`。不要把个人关键词提交到仓库。修改会随来源配置重新加载。`observations.jsonl` 新增页面类别 `page`、切换标记 `switched`，本机识图可补充 `analysis.shared_viewing`。`segments.json` 的 `deviceEvents` 保存设备活动证据，首段可带派生的 `interpretation`（范围指纹、截至时间、片段数、推测）。这些字段均可缺省，随私人备份保留。修改原段后失效的推测不展示。页面与 `cb_life list` 返回有效分组。迁移时复核整段判断开关及目标主 API。详见[活动记录](personal-activity-plan.md)。
+
 `desktop.json` 由服务单写。任务的 `executor` 取 main 或 external，外部负责人在 `externalAgent`。以事项 ID 关联 `workStates` 和 `workEvents`，通过事项详情或 `cb_work externalProgress` 更新，保留版本检查与历史。设置 `settings.apiReview` 控制 API 复核，执行的 `apiReview` 可能含原答复和修正依据，按私密材料备份。撤销用的本轮快照仅存内存，跨进程恢复需使用本机备份或业务系统的历史。迁移前保存原文件，离线回退时一并还原对应版本的工作台数据。
 
 Moraine 长期记忆默认单独在 `data/moraine`。若指定了工作台目录，默认为其下的 `moraine`，可另用 `CYBERBOSS_MORAINE_DIR` 覆盖。主文件为 beta-store.json，写入使用 Moraine 管理接口。Codex 原始会话、系统环境变量、外部 MCP 配置、浏览器状态、外部笔记库、外链文件与其他应用数据库不在本备份内。

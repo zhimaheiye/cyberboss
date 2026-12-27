@@ -42,8 +42,9 @@ function shiftDay(day, delta) {
 function backlogLabel(oldestAt) {
   if (!oldestAt) return '';
   const mins = Math.max(0, Math.round((Date.now() - Date.parse(oldestAt)) / 60000));
-  if (mins < 60) return `积压 ${mins} 分钟`;
-  return `积压 ${(mins / 60).toFixed(1)} 小时`;
+  if (mins < 1) return '最早一张刚入队';
+  if (mins < 60) return `最早一张已等 ${mins} 分钟`;
+  return `最早一张已等 ${(mins / 60).toFixed(1)} 小时`;
 }
 
 function sourceStatusText(st, isSleep = false) {
@@ -104,10 +105,19 @@ export default function LifeTimeline() {
   }
 
   const activeDay = day || data?.lifeDay || '';
-  const capture = data?.status?.capture || {};
-  const vision = data?.status?.vision || {};
+  const capture = state?.activity?.capture || data?.status?.capture || {};
+  const vision = state?.activity?.vision || data?.status?.vision || {};
+  const inference = state?.activity?.inference || data?.status?.inference || {};
   const sourceStatus = data?.status?.sources || {};
   const segments = data?.segments || [];
+  const groups = new Map((data?.interpretations || []).map(group => [group.first, group]));
+  const rows = [];
+  for (let index = 0; index < segments.length;) {
+    const group = groups.get(segments[index].id);
+    const count = group?.count || 1;
+    rows.push({ index, group, parts: segments.slice(index, index + count) });
+    index += count;
+  }
   const sleep = data?.sleep || [];
   const plans = data?.plans || [];
   const lastUndo = data?.recentUndo?.[data.recentUndo.length - 1];
@@ -119,14 +129,18 @@ export default function LifeTimeline() {
           {capture.paused ? '已暂停' : capture.running ? (capture.lastSampleAt ? '记录中' : '启动中（尚无采样）') : '等待启动'}
         </span>
         {capture.lastSampleAt && <span className="life-meta">最近采样 {fmtTime(capture.lastSampleAt)}</span>}
-        {capture.backlog > 0 && <span className="life-meta">待识图 {capture.backlog} 帧 · {backlogLabel(capture.oldestPendingAt)}</span>}
+        {capture.backlog > 0 && <span className="life-meta">本机加密暂存 {capture.backlog} 张待识图 · {backlogLabel(capture.oldestPendingAt)}</span>}
+        {!capture.paused && capture.frameMode === 'memory' && <span className="life-meta">可用内存偏低，暂时只记活动线索</span>}
+        {!capture.paused && capture.frameMode === 'queue' && <span className="life-meta">先处理已有图片，继续记录切换</span>}
+        {inference.state === 'processing' && <span className="life-meta">AI 正在整理相邻活动</span>}
+        {inference.state === 'retry' && <span className="life-meta">整段判断稍后重试，已保留原记录</span>}
         {vision.state === 'waiting-gpu' && <span className="life-meta">电脑繁忙，等待空闲补识图</span>}
         {vision.state === 'offline' && <span className="life-meta life-error">识图暂不可用，已延后重试</span>}
         {capture.error && <span className="life-meta life-error">{capture.error}</span>}
         {capture.diskFull && <span className="life-meta life-error">缓存达上限，暂停新截图</span>}
       </div>
       <div className="life-status-actions">
-        {capture.currentProcess && <Button className="secondary" onClick={() => act({ action: 'excludeApp', app: capture.currentProcess }, `已排除 ${capture.currentProcess}`)}>排除当前应用</Button>}
+        {capture.currentProcess && capture.currentProcess !== '隐私应用' && <Button className="secondary" onClick={() => setDialog({ kind: 'exclude', app: capture.currentProcess })}>排除 {capture.currentProcess}…</Button>}
         {lastUndo && <Button className="secondary" onClick={() => act({ action: 'undo', receiptId: lastUndo.id }, `已撤销：${lastUndo.label}`)}><Undo2 size={14}/>撤销</Button>}
         <Button className="secondary" onClick={() => act({ action: capture.paused ? 'resume' : 'pause', day: activeDay }, capture.paused ? '已恢复记录' : '已暂停记录')}>
           {capture.paused ? <><Play size={14}/>恢复</> : <><Pause size={14}/>暂停</>}
@@ -171,7 +185,9 @@ export default function LifeTimeline() {
     <div className="life-segments">
       {loading && !data && <p className="life-meta">正在读取生活时间线…</p>}
       {!loading && !segments.length && <p className="life-meta">这个生活日还没有自动记录的活动。后台运行一段时间后会自动出现在这里，也可以点上方「让 AI 帮我」直接说一句记录日程。</p>}
-      {segments.map((seg, idx) => {
+      {rows.map(({ index, group, parts }) => {
+        const cards = parts.map((seg, offset) => {
+        const idx = index + offset;
         const nextSeg = segments[idx + 1];
         const isOpen = !!expanded[seg.id];
         return <article key={seg.id} className={`life-seg ${seg.open ? 'is-open' : ''}`}>
@@ -183,7 +199,7 @@ export default function LifeTimeline() {
             <div className="life-seg-tags">
               {seg.uncertain && <span className="life-tag">待确认</span>}
               {seg.userEdited && <span className="life-tag">已修改</span>}
-              {(seg.sources || []).map(src => <span key={src} className="life-tag">{src === 'local' ? '本机' : src === 'veglia' ? '多设备' : '口述'}</span>)}
+              {(seg.sources || []).map(src => <span key={src} className="life-tag">{src === 'local' ? (seg.basis?.images ? '本机识图' : seg.basis?.windows ? '窗口线索' : '本机') : src === 'veglia' ? '多设备应用事件' : '口述'}</span>)}
             </div>
           </div>
           <p className="life-seg-text">{seg.text}</p>
@@ -198,17 +214,40 @@ export default function LifeTimeline() {
             <Button className="text-button" onClick={() => setDialog({ kind: 'delete', seg })}><Trash2 size={13}/>删除</Button>
           </div>
           {isOpen && <div className="life-seg-detail">
+            {seg.basis?.windows > 0 && <span>这段时间有 {seg.basis.windows} 次窗口采样，记录到 {seg.basis.switches} 次窗口或页面类别变化，已识图 {seg.basis.images} 张。</span>}
+            {seg.basis?.devices && <span>其他设备只提供应用活动，未读取远程画面。</span>}
             {(seg.spans || []).length > 0 && <div><strong>设备时段：</strong>{seg.spans.map((sp, i) => <span key={i} className="life-detail-chip">{sp.device === 'local' ? '本机' : sp.device === 'voice' ? '口述' : sp.device} {fmtTime(sp.start, activeDay)}–{fmtTime(sp.end, activeDay)}</span>)}</div>}
             {(seg.interludes || []).length > 0 && <div><strong>插曲：</strong>{seg.interludes.map((it, i) => <span key={i} className="life-detail-chip">{it.topic} {fmtTime(it.start, activeDay)}–{fmtTime(it.end, activeDay)}</span>)}</div>}
             {(seg.companions || []).length > 0 && <div><strong>伴随播放：</strong>{seg.companions.map((cp, i) => <span key={i} className="life-detail-chip">{fmtTime(cp.start, activeDay)}–{fmtTime(cp.end, activeDay)}</span>)}</div>}
           </div>}
         </article>;
+        });
+        if (!group) return cards;
+        return <details key={'group-' + group.first} className="life-seg life-interpretation">
+          <summary>
+            <span className="life-seg-time">{fmtTime(group.start, activeDay)} – {fmtTime(group.end, activeDay)}</span>
+            <span className="life-tag">AI 推测 · 待确认</span>
+            <span className="life-seg-text">{group.text}</span>
+            <span className="life-meta">查看或修改 {group.count} 条原记录</span>
+          </summary>
+          {cards}
+        </details>;
       })}
     </div>
 
     <details className="life-sources-panel">
-      <summary>多设备与睡眠同步</summary>
+      <summary>记录与隐私、AI 判断、多设备与睡眠同步</summary>
       <div className="life-sources-grid">
+        <div className="life-source-row">
+          <span>主 API 整段判断</span>
+          <span className="life-meta">{!inference.enabled ? '已关闭' : !inference.available ? '订阅模式下仅本机记录' : capture.paused ? '已暂停' : '按需整理 · 最多每 10 分钟一次'}</span>
+          <Button className="secondary" onClick={() => act({ action: 'activityInference', enabled: !inference.enabled }, inference.enabled ? '已关闭整段判断' : '已允许发送匿名活动线索')}>{inference.enabled ? '关闭' : '允许发送脱敏线索'}</Button>
+        </div>
+        <p className="life-meta">仅在 API Key 模式下发送活动和设备类别、相对时间、切换、播放与识图标记。不会发送应用名、标题、画面、聊天、感受或修改原文。请求可能产生费用。</p>
+        {(capture.excludedApps || []).map(app => <div className="life-source-row" key={app}>
+          <span>已排除 {app}</span>
+          <Button className="secondary" onClick={() => act({ action: 'restoreApp', app }, '已恢复记录 ' + app)}>恢复记录</Button>
+        </div>)}
         <div className="life-source-row">
           <span>多设备活动（Veglia）</span>
           <span className="life-meta">{sourceStatusText(sourceStatus.activity, false)}</span>
@@ -219,9 +258,17 @@ export default function LifeTimeline() {
           <span className="life-meta">{sourceStatusText(sourceStatus.sleep, true)}</span>
           <Button className="secondary" onClick={() => act({ action: 'retrySource', target: 'sleep', day: activeDay }, '已重试同步睡眠')}><RefreshCw size={13}/>重试</Button>
         </div>
-        <p className="life-meta">本机识图使用 Ollama <code>{vision.model || 'qwen3-vl:4b-instruct'}</code>，识别完成后自动删除加密原帧。</p>
+        <p className="life-meta">本机按需截取前台窗口，使用 Ollama <code>{vision.model || 'qwen3-vl:4b-instruct'}</code> 识图后删除加密图片。切换时截图至少间隔 45 秒，稳定使用时约 3 分钟一次。手机和其他电脑只记录应用事件。</p>
       </div>
     </details>
+
+    {dialog?.kind === 'exclude' && <Dialog title={`排除整个 ${dialog.app}？`} onClose={() => setDialog(null)}>
+      <p>这个应用的所有窗口都会停止截图和内容识别。浏览器的所有标签页也会一并排除。可在下方“记录与隐私”中恢复。</p>
+      <div className="actions">
+        <Button className="secondary" onClick={() => setDialog(null)}>取消</Button>
+        <Button className="primary" onClick={async () => { await act({ action: 'excludeApp', app: dialog.app }, '已排除 ' + dialog.app); setDialog(null); }}>确认排除</Button>
+      </div>
+    </Dialog>}
 
     {dialog?.kind === 'editText' && <Dialog title="修改活动描述" onClose={() => setDialog(null)}>
       <Form onSave={async d => { await act({ action: 'editText', id: dialog.seg.id, text: d.get('text') }, '已保存并记入表达范例'); setDialog(null); }}>

@@ -61,7 +61,13 @@ function validate(name, data) {
   if (name === 'habits.json' || name === 'wishes.json') requireShape(Number.isSafeInteger(data.revision));
   if (name === 'foreground-links.json') requireShape(Array.isArray(data) && data.every(l => typeof l?.application === 'string'));
   if (name.startsWith('life/')) {
-    if (name === 'life/sources.json') requireShape(!Array.isArray(data) && (!data.excludedApps || Array.isArray(data.excludedApps)));
+    if (name === 'life/sources.json') {
+      requireShape(!Array.isArray(data) && (!data.excludedApps || Array.isArray(data.excludedApps)));
+      requireShape(data.activityInference === undefined || typeof data.activityInference === 'boolean');
+      if (data.activityLabels !== undefined) requireShape(data.activityLabels && typeof data.activityLabels === 'object'
+        && !Array.isArray(data.activityLabels) && Object.values(data.activityLabels).every(list =>
+          Array.isArray(list) && list.every(word => typeof word === 'string' && word.trim())));
+    }
     else requireShape(Array.isArray(data) && data.every(r => r && typeof r === 'object'));
     if (['life/segments.json','life/sleep.json','life/plans.json'].includes(name))
       requireShape(data.every(r => r.id && Number.isFinite(Date.parse(r.start))));
@@ -182,6 +188,7 @@ function watchData(app) {
     const page = pages[name] || (name.startsWith('life/') && 'life');
     if (page) app.pageRevisions[page] = (app.pageRevisions[page] || 0) + 1;
     if (lifeField) app.lifeLog[lifeField] = data;
+    if (lifeField === 'sources') app.activityInference?.cancel();
   }
   let lastNotes, issues = '';
   function scan(notes = true) {

@@ -1,11 +1,17 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const os = require('os');
+const { classifyPage, coarseAnalysis } = require('./activity-clues');
 const { spawn, execFile } = require('child_process');
 const { createInterface } = require('readline');
 
 const SAMPLE_INTERVAL_MS = 15 * 1000;
 const SWITCH_SETTLE_MS = 2 * 1000;
+const MIN_FRAME_MS = 45_000;
+const STEADY_FRAME_MS = 180_000;
+const MAX_PENDING = 4;
+const lowMemory = () => os.freemem() < 768 * 1024 * 1024;
 const IDLE_THRESHOLD_MS = 120 * 1000;
 const MAX_FRAME_CACHE_BYTES = 2 * 1024 * 1024 * 1024;
 const MAX_FRAME_AGE_MS = 7 * 24 * 60 * 60 * 1000;
@@ -76,8 +82,6 @@ function classifyMedia(media) {
     .map(m => ({
       app: normalizeApp(m.app).slice(0, 80) || 'media',
       status: 'playing',
-      // Keep title only transiently in memory during vision; persisted observation drops it.
-      _title: String(m.title || '').slice(0, 120),
     }));
 }
 
@@ -94,6 +98,9 @@ class ActivityCapture {
     this.settleTimer = null;
     this.pendingCapture = null; // { hwnd, at, process, title, media, obsId }
     this.lastFrameHash = '';
+    this.lastRequestedAt = 0;
+    this.lastPage = '';
+    this.frameMode = '';
     this.lastSample = null;
     this.lastIdleMs = 0;
     this.lastFullscreen = false;
@@ -104,7 +111,7 @@ class ActivityCapture {
     this.error = '';
     this.gaps = []; // [{start, end, reason}]
     this.diskFull = false;
-    this.inMemoryTitles = new Map(); // obsId -> { title, mediaTitles }
+    this.inMemoryTitles = new Map();
     fs.mkdirSync(this.framesDir, { recursive: true });
   }
 
@@ -185,11 +192,12 @@ class ActivityCapture {
       this.app.changed();
       return;
     }
-    const script = fs.readFileSync(scriptPath, 'utf8');
+    // Keep the command line short even as the native capture helper grows.
     const child = spawn(
       'powershell.exe',
-      ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')],
-      { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, CYBERBOSS_WATCH_PARENT: String(process.pid) } },
+      ['-NoProfile', '-NonInteractive', '-Command', '& ([ScriptBlock]::Create([IO.File]::ReadAllText($env:CYBERBOSS_CAPTURE_FILE)))'],
+      { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env,
+        CYBERBOSS_CAPTURE_FILE: scriptPath, CYBERBOSS_WATCH_PARENT: String(process.pid) } },
     );
     this.child = child;
     let stderrBuf = '';
@@ -221,6 +229,8 @@ class ActivityCapture {
   }
 
   stop() {
+    this.app.activityInference?.cancel();
+    this.inMemoryTitles.clear();
     clearTimeout(this.retry); this.retry = null;
     clearTimeout(this.settleTimer); this.settleTimer = null;
     this.pendingCapture = null;
@@ -247,6 +257,8 @@ class ActivityCapture {
   }
 
   handleSample(msg) {
+    if (!this.enabled) return;
+    clearTimeout(this.settleTimer);
     const at = msg.at || new Date().toISOString();
     const ts = Date.parse(at) || Date.now();
     const proc = normalizeApp(msg.process);
@@ -255,7 +267,7 @@ class ActivityCapture {
     const idleMs = Number(msg.idleMs) || 0;
     const locked = !!msg.locked;
     const fullscreen = !!msg.fullscreen;
-    const media = classifyMedia(msg.media);
+    const media = classifyMedia(msg.media).filter(m => !this.isExcluded(m.app, ''));
     const hasMedia = media.length > 0;
     const isIdle = locked || (idleMs >= IDLE_THRESHOLD_MS && !hasMedia);
 
@@ -264,6 +276,8 @@ class ActivityCapture {
     this.lastIdleMs = idleMs;
     this.lastFullscreen = fullscreen;
     this.lastSample = { at: ts, process: proc, idleMs, locked, fullscreen, hasMedia };
+    this.frameMode = '';
+    this.diskFull = false;
     this.closeGap();
 
     const notifyReady = (kind) => {
@@ -299,20 +313,20 @@ class ActivityCapture {
       return;
     }
 
-    if (this.isExcluded(proc, title)) {
+    if (!proc || this.isExcluded(proc, title)) {
       this.lastProcess = '隐私应用';
       this.lifeLog.appendObservation({
         at,
         kind: 'private',
         process: '隐私应用',
         private: true,
-        media: media.map(m => ({ app: m.app, status: m.status })),
+        media: [],
         status: 'ready',
         analysis: {
           activity_type: 'private',
           topic: '隐私应用',
           actions: [],
-          media_playing: hasMedia,
+          media_playing: false,
           interaction: 'active',
           uncertainty: 'low',
         },
@@ -333,7 +347,7 @@ class ActivityCapture {
         status: 'ready',
         analysis: {
           activity_type: 'media',
-          topic: '视频播放',
+          topic: '媒体播放',
           actions: ['播放媒体'],
           media_playing: true,
           interaction: 'passive',
@@ -344,44 +358,40 @@ class ActivityCapture {
       return;
     }
 
-    // Normal active sample: check disk limit before requesting capture.
-    const cacheBytes = this.frameCacheBytes();
-    if (cacheBytes >= MAX_FRAME_CACHE_BYTES) {
+    if (this.lifeLog.isTombstoned(ts)) return;
+    const page = classifyPage(proc, title, this.lifeLog.sourcesConfig.activityLabels);
+    const changed = !!this.lastPage && (switched || page !== this.lastPage);
+    this.lastPage = page;
+    // Preserve the sequence even if no frame can be taken or processed.
+    const obs = this.lifeLog.appendObservation({
+      at, kind: 'sample', process: proc, page, switched: changed,
+      media: media.map(m => ({ app: m.app, status: m.status })),
+      status: 'ready', analysis: coarseAnalysis(page, hasMedia),
+    });
+    if (lowMemory()) this.frameMode = 'memory';
+    else if (this.lifeLog.pendingVisionStats().count >= MAX_PENDING) this.frameMode = 'queue';
+    else if (this.app.activityVision?.backoffUntil > Date.now()) this.frameMode = 'offline';
+    notifyReady('sample:' + page);
+    if (this.frameMode || this.pendingCapture || !hwnd ||
+        ts - this.lastRequestedAt < (changed ? MIN_FRAME_MS : STEADY_FRAME_MS)) return;
+    if (this.frameCacheBytes() >= MAX_FRAME_CACHE_BYTES) {
       this.diskFull = true;
-      this.recordGap('帧缓存达到 2 GB 上限，已暂停新增截图');
-      this.lifeLog.appendObservation({
-        at,
-        kind: 'sample',
-        process: proc,
-        media: media.map(m => ({ app: m.app, status: m.status })),
-        status: 'ready',
-        gap: 'disk-limit',
-      });
       return;
     }
-    this.diskFull = false;
 
     const scheduleCapture = () => {
-      if (!this.child || this.paused) return;
+      if (!this.child || this.paused || this.pendingCapture || lowMemory() || this.isExcluded(proc, title)) return;
       if (this.lifeLog.isTombstoned(ts)) return;
-      const obs = this.lifeLog.appendObservation({
-        at,
-        kind: 'sample',
-        process: proc,
-        media: media.map(m => ({ app: m.app, status: m.status })),
-        status: 'pending-vision',
-      });
-      this.inMemoryTitles.set(obs.id, {
-        title: title.slice(0, 160),
-        mediaTitles: media.map(m => m._title).filter(Boolean),
-      });
+      this.lastRequestedAt = ts;
+      this.inMemoryTitles.set(obs.id, { title: title.slice(0, 160) });
       // Cap transient title cache so memory cannot grow unbounded.
-      if (this.inMemoryTitles.size > 500) {
+      if (this.inMemoryTitles.size > MAX_PENDING) {
         const oldestKey = this.inMemoryTitles.keys().next().value;
         this.inMemoryTitles.delete(oldestKey);
       }
-      this.pendingCapture = { hwnd, at, obsId: obs.id, ts };
-      try { this.child.stdin.write(`capture ${hwnd}\n`); } catch {}
+      this.pendingCapture = { hwnd, at, obsId: obs.id, ts, proc };
+      try { this.child.stdin.write(`capture ${hwnd} ${msg.seq}\n`); }
+      catch { this.pendingCapture = null; this.inMemoryTitles.delete(obs.id); }
     };
 
     if (switched) {
@@ -398,8 +408,8 @@ class ActivityCapture {
   async handleFrame(msg) {
     const req = this.pendingCapture;
     this.pendingCapture = null;
-    if (!req || !msg.frame) {
-      if (req?.obsId) this.lifeLog.updateObservation(req.obsId, { status: 'no-frame' });
+    if (!req || !msg.frame || this.paused || this.isExcluded(req.proc, '')) {
+      if (req) this.inMemoryTitles.delete(req.obsId);
       return;
     }
     if (this.lifeLog.isTombstoned(req.ts)) {
@@ -409,24 +419,16 @@ class ActivityCapture {
     }
     let buf;
     try { buf = Buffer.from(msg.frame, 'base64'); } catch { return; }
-    if (!buf.length) {
-      this.lifeLog.updateObservation(req.obsId, { status: 'no-frame' });
-      return;
-    }
+    if (!buf.length) return;
     const hash = crypto.createHash('sha1').update(buf).digest('hex');
     if (hash === this.lastFrameHash) {
-      const extended = this.lifeLog.extendLastObservation(req.ts, req.obsId);
       this.inMemoryTitles.delete(req.obsId);
-      if (extended?.status === 'ready') {
-        this.lifeLog.resegment(req.ts);
-        this.app.pageRevisions.life = (this.app.pageRevisions.life || 0) + 1;
-        this.app.changed();
-      }
       return;
     }
     this.lastFrameHash = hash;
     try {
       const key = await this.ensureKey();
+      if (this.paused || this.lifeLog.isTombstoned(req.ts) || this.isExcluded(req.proc, '')) return;
       const encrypted = encryptFrame(key, buf);
       const fileName = `${req.ts}-${req.obsId.slice(0, 8)}.bin`;
       const fullPath = path.join(this.framesDir, fileName);
@@ -435,7 +437,7 @@ class ActivityCapture {
       this.app.changed();
     } catch (error) {
       this.error = error.message;
-      this.lifeLog.updateObservation(req.obsId, { status: 'frame-error', error: error.message });
+      this.inMemoryTitles.delete(req.obsId);
       this.app.changed();
     }
   }
@@ -471,6 +473,7 @@ class ActivityCapture {
       idleMs: this.lastIdleMs,
       fullscreen: this.lastFullscreen,
       backlog: pending.count,
+      frameMode: this.frameMode,
       oldestPendingAt: pending.oldestAt,
       error: this.error,
       diskFull: this.diskFull,
@@ -480,4 +483,4 @@ class ActivityCapture {
   }
 }
 
-module.exports = { ActivityCapture, SAMPLE_INTERVAL_MS, MAX_FRAME_CACHE_BYTES, MAX_FRAME_AGE_MS, normalizeApp, DEFAULT_EXCLUDED_APPS, SENSITIVE_TITLE_RE };
+module.exports = { ActivityCapture, SAMPLE_INTERVAL_MS, MAX_FRAME_CACHE_BYTES, MAX_FRAME_AGE_MS, normalizeApp, DEFAULT_EXCLUDED_APPS, SENSITIVE_TITLE_RE, lowMemory };

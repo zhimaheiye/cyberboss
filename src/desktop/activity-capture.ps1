@@ -136,14 +136,7 @@ public static class ActivityNative {
                 catch { ok = false; }
                 finally { g.ReleaseHdc(hdc); }
             }
-            if (!ok) {
-                try {
-                    using (var g2 = Graphics.FromImage(bmp)) {
-                        g2.CopyFromScreen(r.Left, r.Top, 0, 0, new Size(w, h));
-                    }
-                    ok = true;
-                } catch { return null; }
-            }
+            if (!ok) return null;
 
             Bitmap output = bmp;
             bool disposeOut = false;
@@ -207,15 +200,9 @@ function Get-MediaSessions {
             try {
                 $pb = $s.GetPlaybackInfo()
                 $status = if ($pb) { [string]$pb.PlaybackStatus } else { 'Unknown' }
-                if ($status -ne 'Playing' -and $status -ne 'Paused') { continue }
+                if ($status -ne 'Playing') { continue }
                 $appId = [string]$s.SourceAppUserModelId
-                $title = ''
-                try {
-                    $propsOp = $s.TryGetMediaPropertiesAsync()
-                    $props = Await-WinRT $propsOp ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties, Windows.Media.Control, ContentType=WindowsRuntime])
-                    if ($props) { $title = [string]$props.Title }
-                } catch {}
-                $list += @{ app = $appId; status = $status; title = $title }
+                $list += @{ app = $appId; status = $status }
             } catch {}
         }
     } catch {}
@@ -232,12 +219,16 @@ function Emit-Sample {
     $hwnd = [ActivityNative]::GetForegroundWindow()
     $proc = [ActivityNative]::ProcessName($hwnd)
     $locked = [ActivityNative]::IsDesktopLocked($proc)
+    $script:sampleLocked = $locked
     $title = if ($locked) { '' } else { [ActivityNative]::WindowTitle($hwnd) }
     $idleMs = [ActivityNative]::IdleMs()
     $fullscreen = if ($locked) { $false } else { [ActivityNative]::IsFullscreen($hwnd) }
     $media = @(Get-MediaSessions)
+    $script:sampleTitle = $title
+    $script:sampleSeq++
     Emit-Json @{
         type = 'sample'
+        seq = $script:sampleSeq
         at = [DateTimeOffset]::UtcNow.ToString('o')
         process = $proc
         title = $title
@@ -252,6 +243,11 @@ function Emit-Sample {
 $owner = [Diagnostics.Process]::GetProcessById([int]$env:CYBERBOSS_WATCH_PARENT)
 $lastHwnd = [IntPtr]::Zero
 $lastEmitAt = [DateTimeOffset]::MinValue
+$script:sampleTitle = ''
+$script:sampleLocked = $true
+$script:sampleSeq = 0
+$titleChangedAt = $null
+$candidateTitle = ''
 [ActivityNative]::StartStdinReader()
 
 while (-not $owner.HasExited) {
@@ -260,10 +256,18 @@ while (-not $owner.HasExited) {
     while ([ActivityNative]::StdinQueue.TryDequeue([ref]$cmd)) {
         if ($null -eq $cmd) { continue }
         $cmd = $cmd.Trim()
-        if ($cmd -match '^capture\s+(-?\d+)$') {
+        if ($cmd -match '^capture\s+(-?\d+)\s+(\d+)$') {
             $targetHwnd = [long]$Matches[1]
             $frame = $null
-            try { $frame = [ActivityNative]::CaptureWindowBase64($targetHwnd, 1280) } catch { $frame = $null }
+            try {
+                $active = [ActivityNative]::GetForegroundWindow()
+                if ([long]$Matches[2] -eq $script:sampleSeq -and $active.ToInt64() -eq $targetHwnd -and [ActivityNative]::WindowTitle($active) -ceq $script:sampleTitle) {
+                    $frame = [ActivityNative]::CaptureWindowBase64($targetHwnd, 960)
+                    if ([ActivityNative]::GetForegroundWindow() -ne $active -or [ActivityNative]::WindowTitle($active) -cne $script:sampleTitle) {
+                        $frame = $null
+                    }
+                }
+            } catch { $frame = $null }
             Emit-Json @{
                 type = 'frame'
                 hwnd = $targetHwnd
@@ -284,7 +288,14 @@ while (-not $owner.HasExited) {
     $hwnd = [ActivityNative]::GetForegroundWindow()
     $hwndChanged = ($hwnd -ne $lastHwnd)
     $due = ($now - $lastEmitAt).TotalSeconds -ge 15
-    if ($hwndChanged -or $due) {
+    # A tab switch often keeps the same window handle. Ignore transient titles.
+    $title = if ($script:sampleLocked) { '' } else { [ActivityNative]::WindowTitle($hwnd) }
+    if ($title -cne $candidateTitle) {
+        $candidateTitle = $title
+        $titleChangedAt = $now
+    }
+    $tabChanged = $title -cne $script:sampleTitle -and $null -ne $titleChangedAt -and ($now - $titleChangedAt).TotalSeconds -ge 2
+    if ($hwndChanged -or $due -or $tabChanged) {
         $lastHwnd = $hwnd
         $lastEmitAt = $now
         Emit-Sample

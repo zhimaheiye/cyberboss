@@ -56,6 +56,7 @@ class MainApi {
       throw new Error('请等待当前执行结束或先停止，再切换主 API');
     }
     writeJson(this.file, c);
+    this.app?.activityInference?.cancel();
     this.store.data.mainApiMode = c.mode;
     if (this.catalogEndpoint && this.catalogEndpoint !== c.endpoint) { this.catalog = []; this.catalogEndpoint = ''; }
     this.changed();

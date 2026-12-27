@@ -2,6 +2,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { McpHttpClient, extractToolPayload } = require('./mcp-http');
+const { classifyPage } = require('./activity-clues');
 const { DEFAULT_EXCLUDED_APPS, SENSITIVE_TITLE_RE, normalizeApp } = require('./activity-capture');
 
 const CONTEXT_INTERVAL_MS = 5 * 60 * 1000;
@@ -111,7 +112,7 @@ function parseSleepRecords(payload) {
   return { records: out, skipped: list.length - out.length };
 }
 
-function generalizeRemoteActivity(deviceType, app, label, title, excludedApps = []) {
+function generalizeRemoteActivity(deviceType, app, label, title, excludedApps = [], labels) {
   const isPhone = /phone|android|ios|mobile/i.test(String(deviceType || ''));
   const proc = normalizeApp(app);
   const combined = `${app || ''} ${label || ''} ${title || ''}`;
@@ -122,17 +123,21 @@ function generalizeRemoteActivity(deviceType, app, label, title, excludedApps = 
     };
   }
   const lower = `${app || ''} ${label || ''}`.toLowerCase();
+  const page = classifyPage(lower, title || '', labels);
+  if (['角色互动', '影视页面', '视频页面'].includes(page)) {
+    return { activity_type: page, topic: (isPhone ? '用手机浏览' : '浏览') + (page === '角色互动' ? '角色互动页面' : page) };
+  }
   if (/微信|wechat|qq|telegram|discord|slack|lark|feishu|钉钉|dingtalk|短信|message|sms|mail|邮件|whatsapp|line/.test(lower)) {
-    return { activity_type: 'chat', topic: isPhone ? '用手机回消息' : '回复消息' };
+    return { activity_type: 'chat', topic: isPhone ? '用手机打开通讯应用' : '使用通讯应用' };
   }
   if (/bili|哔哩|youtube|抖音|douyin|tiktok|快手|netflix|爱奇艺|腾讯视频|优酷|video|player|mpv|vlc|potplayer/.test(lower)) {
-    return { activity_type: 'media', topic: isPhone ? '用手机看视频' : '看视频' };
+    return { activity_type: '视频页面', topic: isPhone ? '用手机浏览视频页面' : '浏览视频页面' };
   }
   if (/music|音乐|spotify|netease|网易云|qq音乐|apple music|podcast|播客/.test(lower)) {
-    return { activity_type: 'media', topic: isPhone ? '用手机听音乐' : '听音乐' };
+    return { activity_type: '音乐', topic: isPhone ? '用手机打开音乐应用' : '使用音乐应用' };
   }
   if (/code|vscode|cursor|windsurf|idea|webstorm|pycharm|zed|terminal|powershell|cmd|wt\.exe|bash|git|codex|antigravity|claude/.test(lower)) {
-    return { activity_type: 'coding', topic: isPhone ? '用手机看开发资料' : '在另一台电脑编程或处理工作' };
+    return { activity_type: 'coding', topic: isPhone ? '用手机打开开发工具' : '在另一台电脑使用开发工具' };
   }
   if (/chrome|edge|firefox|safari|brave|opera|browser|浏览器|夸克|arc/.test(lower)) {
     return { activity_type: 'browse', topic: isPhone ? '用手机浏览网页' : '在另一台电脑浏览网页' };
@@ -141,7 +146,7 @@ function generalizeRemoteActivity(deviceType, app, label, title, excludedApps = 
     return { activity_type: 'reading', topic: isPhone ? '用手机阅读' : '在另一台电脑阅读' };
   }
   if (/game|steam|epic|原神|崩坏|星穹|如鸢|王者|和平|game/.test(lower)) {
-    return { activity_type: 'game', topic: isPhone ? '用手机玩游戏' : '在另一台电脑玩游戏' };
+    return { activity_type: 'game', topic: isPhone ? '用手机打开游戏' : '在另一台电脑打开游戏' };
   }
   return {
     activity_type: isPhone ? 'phone' : 'device',
@@ -149,7 +154,7 @@ function generalizeRemoteActivity(deviceType, app, label, title, excludedApps = 
   };
 }
 
-function parseVegliaEvents(deviceLabel, deviceType, events, excludedApps = []) {
+function parseVegliaEvents(deviceLabel, deviceType, events, excludedApps = [], labels) {
   if (!Array.isArray(events) || !events.length) return [];
   const cutoff = Date.now() - REMOTE_EVENT_MAX_AGE_MS;
   const rows = events
@@ -169,7 +174,7 @@ function parseVegliaEvents(deviceLabel, deviceType, events, excludedApps = []) {
     const endTs = nextTs !== null && nextTs > ts && nextTs - ts <= REMOTE_EVENT_JOIN_GAP_MS
       ? Math.min(nextTs, ts + REMOTE_EVENT_MAX_SPAN_MS)
       : ts + 60 * 1000;
-    const gen = generalizeRemoteActivity(deviceType, ev.app, ev.label, ev.title, excludedApps);
+    const gen = generalizeRemoteActivity(deviceType, ev.app, ev.label, ev.title, excludedApps, labels);
     spans.push({
       start: new Date(ts).toISOString(),
       end: new Date(Math.max(endTs, ts + 60 * 1000)).toISOString(),
@@ -181,7 +186,7 @@ function parseVegliaEvents(deviceLabel, deviceType, events, excludedApps = []) {
   return spans;
 }
 
-function parseVegliaSnapshot(payload, isLocalFn, excludedApps = []) {
+function parseVegliaSnapshot(payload, isLocalFn, excludedApps = [], labels) {
   const byDevice = new Map();
   const devices = Array.isArray(payload?.devices) ? payload.devices : [];
   for (const d of devices) {
@@ -198,7 +203,7 @@ function parseVegliaSnapshot(payload, isLocalFn, excludedApps = []) {
     const ts = tsIso ? Date.parse(tsIso) : NaN;
     if (!Number.isFinite(ts)) continue;
     const devLabel = String(d.device_id || d.device_name || 'other-device').trim();
-    const gen = generalizeRemoteActivity(d.device_type, d.foreground?.app, d.foreground?.label, d.foreground?.title, excludedApps);
+    const gen = generalizeRemoteActivity(d.device_type, d.foreground?.app, d.foreground?.label, d.foreground?.title, excludedApps, labels);
     if (!byDevice.has(devLabel)) byDevice.set(devLabel, []);
     byDevice.get(devLabel).push({
       start: new Date(ts - 60 * 1000).toISOString(),
@@ -316,6 +321,7 @@ class LifeSources {
       }
 
       const excludedApps = this.lifeLog.getExcludedApps();
+      const labels = this.lifeLog.sourcesConfig.activityLabels;
       const isLocal = d => this.isLikelyLocalPc(d);
       let spanCount = 0;
 
@@ -323,7 +329,7 @@ class LifeSources {
         const res = await client.callTool('get_context', {});
         const payload = extractToolPayload(res);
         if (payload) {
-          const byDev = parseVegliaSnapshot(payload, isLocal, excludedApps);
+          const byDev = parseVegliaSnapshot(payload, isLocal, excludedApps, labels);
           for (const [dev, spans] of byDev.entries()) {
             spanCount += spans.length;
             this.lifeLog.mergeDeviceSpans(dev, spans);
@@ -335,12 +341,12 @@ class LifeSources {
         const res = await client.callTool('get_phone_activity', {});
         const payload = extractToolPayload(res);
         if (payload) {
-          const spans = parseVegliaEvents('phone', 'android_phone', payload.events || [], excludedApps);
+          const spans = parseVegliaEvents('phone', 'android_phone', payload.events || [], excludedApps, labels);
           if (payload.current?.screenInteractive && payload.current?.lastHeartbeatTs) {
             const curTsIso = toIso(payload.current.lastHeartbeatTs);
             const curTs = curTsIso ? Date.parse(curTsIso) : NaN;
             if (Number.isFinite(curTs) && Date.now() - curTs < 5 * 60 * 1000) {
-              const gen = generalizeRemoteActivity('android_phone', payload.current.app, payload.current.label, '', excludedApps);
+              const gen = generalizeRemoteActivity('android_phone', payload.current.app, payload.current.label, '', excludedApps, labels);
               spans.push({
                 start: new Date(curTs - 60 * 1000).toISOString(),
                 end: new Date(curTs).toISOString(),
@@ -360,7 +366,7 @@ class LifeSources {
         const res = await client.callTool('get_devices_activity', {});
         const payload = extractToolPayload(res);
         if (payload) {
-          const byDev = parseVegliaSnapshot(payload, isLocal, excludedApps);
+          const byDev = parseVegliaSnapshot(payload, isLocal, excludedApps, labels);
           for (const [dev, spans] of byDev.entries()) {
             spanCount += spans.length;
             this.lifeLog.mergeDeviceSpans(dev, spans);
@@ -375,7 +381,7 @@ class LifeSources {
                 const detail = extractToolPayload(detailRes);
                 if (detail && !isLocal(detail) && Array.isArray(detail.recent_activity)) {
                   const devLabel = String(detail.device_id || d.device_id).trim();
-                  const spans = parseVegliaEvents(devLabel, detail.device_type || d.device_type, detail.recent_activity, excludedApps);
+                  const spans = parseVegliaEvents(devLabel, detail.device_type || d.device_type, detail.recent_activity, excludedApps, labels);
                   if (spans.length) {
                     spanCount += spans.length;
                     this.lifeLog.mergeDeviceSpans(devLabel, spans);
