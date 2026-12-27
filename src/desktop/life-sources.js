@@ -6,6 +6,8 @@ const { McpHttpClient, extractToolPayload } = require('./mcp-http');
 const CONTEXT_INTERVAL_MS = 5 * 60 * 1000;
 const DEVICES_INTERVAL_MS = 30 * 60 * 1000;
 const SLEEP_INTERVAL_MS = 2 * 60 * 60 * 1000;
+// These are desktop sources. Codex's enabled flag controls its own tool catalog.
+const SOURCES = Object.freeze({ activity: 'vegila', sleep: 'health' });
 
 function readCodexMcpServers() {
   const file = path.join(os.homedir(), '.codex', 'config.toml');
@@ -19,9 +21,9 @@ function readCodexMcpServers() {
     const line = rawLine.trim();
     if (!line || line.startsWith('#')) continue;
     const sec = line.match(/^\[mcp_servers\.([^\].]+)\]$/);
-    if (sec) {
+    if (sec && Object.values(SOURCES).includes(sec[1].replace(/^"|"$/g, ''))) {
       current = sec[1].replace(/^"|"$/g, '');
-      sections[current] = { name: current, url: '', bearer: '', bearerEnvVar: '', enabled: true };
+      sections[current] = { name: current, url: '', bearer: '', bearerEnvVar: '' };
       continue;
     }
     if (line.startsWith('[')) {
@@ -37,10 +39,8 @@ function readCodexMcpServers() {
     if (key === 'url') sections[current].url = val;
     else if (key === 'bearer_token' || key === 'bearer') sections[current].bearer = val;
     else if (key === 'bearer_token_env_var') sections[current].bearerEnvVar = val;
-    else if (key === 'enabled') sections[current].enabled = val !== 'false';
   }
 
-  // Only list HTTP MCP servers (entries with url), including disabled ones.
   // Secrets stay in memory only when connecting and are never persisted or exposed.
   return Object.values(sections).filter(s => /^https?:\/\//i.test(s.url));
 }
@@ -54,9 +54,10 @@ function resolveBearer(server) {
 
 function toIso(val) {
   if (!val) return null;
+  if (typeof val === 'string' && /^\d{10,13}$/.test(val)) val = Number(val);
   if (typeof val === 'number' && Number.isFinite(val)) {
     const ms = val < 1e12 ? val * 1000 : val;
-    return new Date(ms).toISOString();
+    return Number.isFinite(new Date(ms).getTime()) ? new Date(ms).toISOString() : null;
   }
   const ms = Date.parse(val);
   return Number.isFinite(ms) ? new Date(ms).toISOString() : null;
@@ -69,30 +70,41 @@ function isLocalDeviceName(name) {
   return n === host || n.includes(host);
 }
 
+function sleepRows(payload, depth = 0) {
+  if (depth > 5 || !payload) return null;
+  if (Array.isArray(payload)) return payload;
+  if (typeof payload === 'string') {
+    try { return sleepRows(JSON.parse(payload), depth + 1); } catch { return null; }
+  }
+  if (payload.error || payload.ok === false || payload.success === false) throw new Error('华为健康返回错误，请检查授权和同步状态');
+  for (const key of ['records','sleep_records','sleepRecords','items','sleeps','sleep','data','result','results','content']) {
+    const list = sleepRows(payload[key], depth + 1);
+    if (list) return list;
+  }
+  if (payload.start || payload.start_time || payload.startTime || payload.bed_time) return [payload];
+  return null;
+}
+
 function parseSleepRecords(payload) {
-  const list = Array.isArray(payload) ? payload
-    : Array.isArray(payload?.records) ? payload.records
-    : Array.isArray(payload?.sleep_records) ? payload.sleep_records
-    : Array.isArray(payload?.data) ? payload.data
-    : Array.isArray(payload?.items) ? payload.items
-    : [];
+  const list = sleepRows(payload);
+  if (!list) throw new Error('华为健康已响应，但未识别睡眠列表');
   const out = [];
   for (const r of list) {
     if (!r || typeof r !== 'object') continue;
-    const start = toIso(r.start || r.startTime || r.start_time || r.bedTime || r.sleep_start || r.asleep_at);
-    const end = toIso(r.end || r.endTime || r.end_time || r.wakeTime || r.sleep_end || r.awake_at);
-    if (!start || !end) continue;
+    const start = toIso(r.start || r.startTime || r.start_time || r.start_at || r.bedTime || r.bed_time || r.sleep_start || r.sleep_start_time || r.asleep_at || r.startTimeMs || r.start_time_ms);
+    const end = toIso(r.end || r.endTime || r.end_time || r.end_at || r.wakeTime || r.wake_time || r.rising_time || r.sleep_end || r.sleep_end_time || r.awake_at || r.endTimeMs || r.end_time_ms);
+    if (!start || !end || end <= start) continue;
     const rawKind = String(r.kind || r.type || r.sleepType || r.sleep_type || r.category || '').toLowerCase();
     let kind = 'unknown';
-    if (/main|night|primary|主/.test(rawKind)) kind = 'main';
-    else if (/nap|noon|short|小睡|午睡/.test(rawKind)) kind = 'nap';
-    const asleepMinutes = Number.isFinite(Number(r.asleepMinutes ?? r.asleep_minutes ?? r.durationMinutes ?? r.duration_minutes))
-      ? Number(r.asleepMinutes ?? r.asleep_minutes ?? r.durationMinutes ?? r.duration_minutes)
-      : (Number.isFinite(Number(r.duration)) ? Math.round(Number(r.duration) / (Number(r.duration) > 1440 ? 60 : 1)) : null);
-    const sourceId = r.id || r.record_id || r.sourceId || `${start}_${end}`;
+    if (r.is_nap === true || r.isNap === true || /nap|noon|short|小睡|午睡|零星/.test(rawKind)) kind = 'nap';
+    else if (r.is_main_sleep === true || r.isMainSleep === true || /main|night|primary|主|夜间/.test(rawKind)) kind = 'main';
+    const minutes = Number(r.asleepMinutes ?? r.asleep_minutes ?? r.sleep_duration_minutes ?? r.sleep_minutes ?? r.total_sleep_minutes ?? r.durationMinutes ?? r.duration_minutes ?? r.duration ?? NaN);
+    const asleepMinutes = Number.isFinite(minutes) && minutes >= 0 ? minutes : null;
+    const sourceId = r.id || r.record_id || r.recordId || r.sourceId || `${start}_${end}`;
     out.push({ sourceId: String(sourceId), kind, start, end, asleepMinutes, source: 'health' });
   }
-  return out;
+  if (list.length && !out.length) throw new Error('收到睡眠记录，但无法识别起止时间');
+  return { records: out, skipped: list.length - out.length };
 }
 
 function parseDeviceSpans(payload) {
@@ -145,7 +157,7 @@ function parseDeviceSpans(payload) {
 }
 
 function defaultStatus() {
-  return { lastOk: null, lastError: '', kind: 'unbound', toolNames: [] };
+  return { lastOk: null, lastError: '', kind: 'pending', toolNames: [] };
 }
 
 class LifeSources {
@@ -160,14 +172,6 @@ class LifeSources {
     this.devicesTimer = null;
     this.sleepTimer = null;
     this.busy = { activity: false, sleep: false };
-  }
-
-  servers() {
-    return readCodexMcpServers().map(s => ({
-      name: s.name,
-      enabled: s.enabled,
-      hasBearer: !!(s.bearer || s.bearerEnvVar),
-    }));
   }
 
   findServer(name) {
@@ -190,22 +194,9 @@ class LifeSources {
     return new McpHttpClient({ url: server.url, bearer: resolveBearer(server) });
   }
 
-  bind({ activity, sleep }) {
-    if (activity !== undefined) this.lifeLog.sourcesConfig.activity = String(activity || '').trim();
-    if (sleep !== undefined) this.lifeLog.sourcesConfig.sleep = String(sleep || '').trim();
-    this.lifeLog.saveSourcesConfig();
-    this.status.activity = this.lifeLog.sourcesConfig.activity ? defaultStatus() : { ...defaultStatus(), kind: 'unbound' };
-    this.status.sleep = this.lifeLog.sourcesConfig.sleep ? defaultStatus() : { ...defaultStatus(), kind: 'unbound' };
-    this.app.pageRevisions.life = (this.app.pageRevisions.life || 0) + 1;
-    this.app.changed();
-    if (this.lifeLog.sourcesConfig.activity) void this.syncActivity('both');
-    if (this.lifeLog.sourcesConfig.sleep) void this.syncSleep();
-    return this.view();
-  }
-
   start() {
     if (this.contextTimer) return;
-    setTimeout(() => {
+    this.initial = setTimeout(() => {
       void this.syncActivity('both');
       void this.syncSleep();
     }, 5000);
@@ -215,6 +206,7 @@ class LifeSources {
   }
 
   stop() {
+    clearTimeout(this.initial);
     clearInterval(this.contextTimer); this.contextTimer = null;
     clearInterval(this.devicesTimer); this.devicesTimer = null;
     clearInterval(this.sleepTimer); this.sleepTimer = null;
@@ -227,11 +219,7 @@ class LifeSources {
   }
 
   async syncActivity(mode = 'context') {
-    const serverName = this.lifeLog.sourcesConfig.activity;
-    if (!serverName) {
-      this.status.activity = { ...defaultStatus(), kind: 'unbound' };
-      return;
-    }
+    const serverName = SOURCES.activity;
     if (this.busy.activity) return;
     this.busy.activity = true;
     try {
@@ -248,12 +236,13 @@ class LifeSources {
       }
 
       let gotAny = false;
+      if (!hasContext || !hasDevices) mode = 'both';
       if ((mode === 'context' || mode === 'both') && hasContext) {
         const res = await client.callTool('get_context', {});
         const payload = extractToolPayload(res);
         if (payload) {
-          gotAny = true;
           const byDev = parseDeviceSpans(payload);
+          gotAny ||= byDev.size > 0;
           for (const [dev, spans] of byDev.entries()) this.lifeLog.mergeDeviceSpans(dev, spans);
         }
       }
@@ -261,8 +250,8 @@ class LifeSources {
         const res = await client.callTool('get_devices_activity', {});
         const payload = extractToolPayload(res);
         if (payload) {
-          gotAny = true;
           const byDev = parseDeviceSpans(payload);
+          gotAny ||= byDev.size > 0;
           for (const [dev, spans] of byDev.entries()) this.lifeLog.mergeDeviceSpans(dev, spans);
         }
       }
@@ -274,16 +263,13 @@ class LifeSources {
       this.status.activity.lastError = err.message;
     } finally {
       this.busy.activity = false;
+      this.app.pageRevisions.life = (this.app.pageRevisions.life || 0) + 1;
       this.app.changed();
     }
   }
 
   async syncSleep() {
-    const serverName = this.lifeLog.sourcesConfig.sleep;
-    if (!serverName) {
-      this.status.sleep = { ...defaultStatus(), kind: 'unbound' };
-      return;
-    }
+    const serverName = SOURCES.sleep;
     if (this.busy.sleep) return;
     this.busy.sleep = true;
     try {
@@ -296,32 +282,31 @@ class LifeSources {
         this.status.sleep.lastError = '缺少 get_sleep_records 工具';
         return;
       }
-      const end = new Date();
-      const start = new Date(end.getTime() - 3 * 24 * 60 * 60 * 1000);
-      const fmt = d => d.toISOString().slice(0, 10);
-      const res = await client.callTool('get_sleep_records', { start_date: fmt(start), end_date: fmt(end) });
+      const schema = tools.find(t => t.name === 'get_sleep_records').inputSchema?.properties;
+      const date = daysAgo => new Date(Date.now() + 8 * 3600000 - daysAgo * 86400000).toISOString().slice(0,10);
+      const args = schema?.start_date && schema?.end_date && !schema.days
+        ? { start_date:date(2), end_date:date(0) } : { days:3 };
+      const res = await client.callTool('get_sleep_records', args);
       const payload = extractToolPayload(res);
-      const parsed = parseSleepRecords(payload);
+      const { records: parsed, skipped } = parseSleepRecords(payload);
       if (parsed.length) this.lifeLog.upsertSleepRecords(parsed);
       this.status.sleep.lastOk = new Date().toISOString();
-      this.status.sleep.lastError = '';
-      this.status.sleep.kind = parsed.length ? 'ok' : 'empty';
+      this.status.sleep.count = parsed.length;
+      this.status.sleep.lastError = skipped ? `已读取 ${parsed.length} 条睡眠，另有 ${skipped} 条时间无法识别` : '';
+      this.status.sleep.kind = skipped ? 'partial' : parsed.length ? 'ok' : 'empty';
     } catch (err) {
       this.status.sleep.kind = err.kind || 'offline';
       this.status.sleep.lastError = err.message;
     } finally {
       this.busy.sleep = false;
+      this.app.pageRevisions.life = (this.app.pageRevisions.life || 0) + 1;
       this.app.changed();
     }
   }
 
   view() {
     return {
-      bindings: {
-        activity: this.lifeLog.sourcesConfig.activity || '',
-        sleep: this.lifeLog.sourcesConfig.sleep || '',
-      },
-      servers: this.servers(),
+      bindings: SOURCES,
       status: this.status,
     };
   }

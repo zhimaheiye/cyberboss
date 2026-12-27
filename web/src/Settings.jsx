@@ -15,6 +15,7 @@ const sections = [
 export default function Settings() {
   const {state,refresh,toast,notificationStatus,enablePush}=useWorkbench();
   const [section,setSection]=useState('codex');
+  const [dataGuide,setDataGuide]=useState('');
   usePageFocus(true, section);
   const [model,setModel]=useState(state.settings.model||''),[custom,setCustom]=useState(false),[authUrl,setAuthUrl]=useState('');
   const [draft,setDraft]=useState(state.settings), previous=useRef(state.settings);
@@ -107,7 +108,16 @@ export default function Settings() {
     <div className="settings-category" id="settings-preferences" hidden={section!=='preferences'}><PromptPreferences/></div>
     <div className="settings-category" id="settings-data" hidden={section!=='data'}>
     <RetentionSettings/>
-    <section className="panel"><h2><Folder size={19}/>本机数据</h2><dl><dt>数据目录</dt><dd>{state.stateDir}</dd><dt>笔记文件</dt><dd>{state.memoryDir}</dd><dt>下次自然唤醒</dt><dd>{fmt(state.nextCheckinAt)}</dd></dl><p className="hint">内容按原用途保存，统一检索直接读取各功能的数据。向量配置和派生索引在数据目录的 search 子目录。</p></section>
+    <section className="panel"><h2><Folder size={19}/>本机数据</h2>
+      <dl><dt>数据目录</dt><dd>{state.stateDir}</dd><dt>笔记文件</dt><dd>{state.memoryDir}</dd>
+        <dt>长期记忆</dt><dd>{state.moraine?.dir}</dd><dt>下次自然唤醒</dt><dd>{fmt(state.nextCheckinAt)}</dd></dl>
+      <p className="hint">工作台每 3 秒检查笔记和常用数据文件的变化。外部 Agent 可先读数据目录里的 CYBERBOSS-DATA.md。批量应用、备份前请退出工作台和托管服务。</p>
+      <div className="actions">
+        <Button className="secondary" onClick={async()=>{const result=await api('data-refresh',{});await refresh();toast(result.error||'已重新检查本机数据',!!result.error);}}><RefreshCw size={15}/>检查外部修改</Button>
+        <Button className="secondary" onClick={async()=>setDataGuide(dataGuide?'':(await api('data-guide')).text)}>{dataGuide?'收起说明':'数据目录与迁移说明'}</Button>
+      </div>
+      {dataGuide&&<pre style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere',lineHeight:1.7}}>{dataGuide}</pre>}
+    </section>
     </div>
   </div>;
 }

@@ -22,7 +22,7 @@ async function startDesktop(config) {
   const publicDir = path.resolve(__dirname, "../../web");
   const frontend = await compileFrontend();
   const clients = new Set();
-  let app, notifyTimer;
+  let app, notifyTimer, releaseData;
   const changed = () => {
     if (notifyTimer) return;
     notifyTimer = setTimeout(() => {
@@ -65,6 +65,8 @@ async function startDesktop(config) {
           req.on("close", () => { clearInterval(heartbeat); clients.delete(res); }); return;
         }
         if (req.method === "GET" && url.pathname === "/api/state") return json(res, 200, app.view());
+        if (req.method === 'GET' && url.pathname === '/api/data-guide' && !auth)
+          return json(res,200,{text:fs.readFileSync(require('./data-catalog').catalog(dir).guide,'utf8')});
         if (req.method === 'GET' && url.pathname === '/api/goal-dialogue' && !auth)
           return json(res,200,require('./goal-dialogue').latestDialogue(app.store,url.searchParams.get('targetId') || undefined));
         if (req.method === 'GET' && url.pathname === '/api/resources' && !auth) return json(res, 200, app.resources.view({includeArchived:true}));
@@ -114,8 +116,13 @@ async function startDesktop(config) {
           taskId: url.searchParams.get('taskId'), before: url.searchParams.get('before'), limit: url.searchParams.get('limit') || 100 }));
         if (req.method !== "POST") return json(res, 405, { error: "此操作需要 POST" });
         const body = await readBody(req, url.pathname === "/api/chat" ? CHAT_BODY_LIMIT : undefined);
+        app.dataFiles?.scan(false);
         let result;
         switch (url.pathname) {
+          case '/api/data-refresh':
+            if (auth) throw new Error('请从本机数据页操作');
+            app.dataFiles.scan();
+            return json(res,200,{error:app.fileError || ''});
           case '/api/resources':
             if (auth) throw new Error('请使用 cb_resources 操作个人资源');
             result = await app.resources.invoke(body, 'user', app);
@@ -247,8 +254,6 @@ async function startDesktop(config) {
               result = { excludedApps: app.lifeLog.excludeApp(body.app || app.activityCapture.lastProcess) };
               app.pageRevisions.life = (app.pageRevisions.life || 0) + 1;
               app.changed();
-            } else if (act === 'bind') {
-              result = app.lifeSources.bind({ activity: body.activity, sleep: body.sleep });
             } else if (act === 'retrySource') {
               await app.lifeSources.retry(body.target);
               result = app.lifeLog.view(body.day);
@@ -366,16 +371,19 @@ async function startDesktop(config) {
       fs.renameSync(staging, dir);
       console.log(`[cyberboss] 已复制旧工作台数据到 ${dir}；旧目录保留为备份，不再用于运行`);
     }
+    releaseData = require('./data-lock').acquire(dir,'desktop');
+    require('./data-catalog').installGuide(dir);
     app = new DesktopApp(config, dir, changed);
+    app.dataFiles = require('./data-files').watchData(app);
     writeJson(path.join(dir, "endpoint.json"), { url: origin, token: app.store.data.apiToken });
-  } catch (error) { server.close(); throw error; }
+  } catch (error) { app?.dataFiles?.close(); releaseData?.(); server.close(); throw error; }
   console.log(`[cyberboss] 本地工作台 ${origin}`);
   console.log(`[cyberboss] 本机数据目录 ${dir}`);
   let closing = false;
   const close = async () => {
     if (closing) return; closing = true;
     for (const client of clients) client.end();
-    await app.close(); server.close(); clearTimeout(notifyTimer);
+    await app.close(); server.close(() => { app.dataFiles.close(); releaseData(); }); clearTimeout(notifyTimer);
   };
   process.once("SIGINT", close); process.once("SIGTERM", close);
   try { await app.start(); } catch (error) { await close(); throw error; }

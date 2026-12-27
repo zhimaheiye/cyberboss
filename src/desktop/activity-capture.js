@@ -426,6 +426,7 @@ class ActivityCapture {
   }
 
   async readDecryptedFrame(frameFile) {
+    if (typeof frameFile !== 'string' || !/^[\w.-]+\.bin$/.test(frameFile)) return null;
     const full = path.join(this.framesDir, frameFile);
     if (!fs.existsSync(full)) return null;
     const key = await this.ensureKey();

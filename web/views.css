@@ -670,7 +670,7 @@
 .life-sources-panel { padding: 10px 14px; border-radius: 12px; border: 1px solid var(--border, #e2e5df); background: var(--surface, #f8f9f7); }
 .life-sources-panel summary { cursor: pointer; font-size: 13.5px; font-weight: 500; }
 .life-sources-grid { margin-top: 10px; display: flex; flex-direction: column; gap: 10px; }
-.life-source-row { display: grid; grid-template-columns: 160px minmax(140px, 220px) 1fr auto; gap: 8px; align-items: center; font-size: 13px; }
+.life-source-row { display: grid; grid-template-columns: minmax(150px, 190px) 1fr auto; gap: 8px; align-items: center; font-size: 13px; }
 @media (max-width: 720px) {
   .life-source-row { grid-template-columns: 1fr; }
 }

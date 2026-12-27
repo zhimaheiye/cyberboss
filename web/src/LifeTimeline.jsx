@@ -47,7 +47,8 @@ function backlogLabel(oldestAt) {
 }
 
 function sourceStatusText(st) {
-  if (!st || st.kind === 'unbound') return '未绑定';
+  if (!st || st.kind === 'pending') return '等待首次同步';
+  if (st.kind === 'ok' && st.count != null) return `近 3 天读取 ${st.count} 条（${fmtTime(st.lastOk)}）`;
   if (st.kind === 'ok') return st.lastOk ? `正常（${fmtTime(st.lastOk)}）` : '正常';
   if (st.kind === 'empty') return st.lastOk ? `已连上，暂无数据（${fmtTime(st.lastOk)}）` : '暂无数据';
   if (st.kind === 'auth') return st.lastError || '鉴权失败';
@@ -101,8 +102,6 @@ export default function LifeTimeline() {
   const capture = data?.status?.capture || {};
   const vision = data?.status?.vision || {};
   const sourceStatus = data?.status?.sources || {};
-  const servers = data?.servers || [];
-  const bindings = data?.bindings || {};
   const segments = data?.segments || [];
   const sleep = data?.sleep || [];
   const plans = data?.plans || [];
@@ -202,27 +201,19 @@ export default function LifeTimeline() {
     </div>
 
     <details className="life-sources-panel">
-      <summary>多设备与睡眠来源绑定</summary>
+      <summary>多设备与睡眠同步</summary>
       <div className="life-sources-grid">
         <div className="life-source-row">
-          <label>多设备活动（Veglia）</label>
-          <select value={bindings.activity || ''} onChange={e => act({ action: 'bind', activity: e.target.value, sleep: bindings.sleep }, '已更新活动来源')}>
-            <option value="">未绑定</option>
-            {servers.map(s => <option key={s.name} value={s.name}>{s.name}{s.enabled ? '' : '（配置中已禁用）'}</option>)}
-          </select>
+          <span>多设备活动（Veglia）</span>
           <span className="life-meta">{sourceStatusText(sourceStatus.activity)}</span>
           <Button className="secondary" onClick={() => act({ action: 'retrySource', target: 'activity', day: activeDay }, '已重试同步活动')}><RefreshCw size={13}/>重试</Button>
         </div>
         <div className="life-source-row">
-          <label>睡眠记录（华为健康）</label>
-          <select value={bindings.sleep || ''} onChange={e => act({ action: 'bind', activity: bindings.activity, sleep: e.target.value }, '已更新睡眠来源')}>
-            <option value="">未绑定</option>
-            {servers.map(s => <option key={s.name} value={s.name}>{s.name}{s.enabled ? '' : '（配置中已禁用）'}</option>)}
-          </select>
+          <span>睡眠记录（华为运动健康）</span>
           <span className="life-meta">{sourceStatusText(sourceStatus.sleep)}</span>
           <Button className="secondary" onClick={() => act({ action: 'retrySource', target: 'sleep', day: activeDay }, '已重试同步睡眠')}><RefreshCw size={13}/>重试</Button>
         </div>
-        <p className="life-meta">本机识图固定使用 Ollama <code>{vision.model || 'qwen3-vl:4b-instruct'}</code>，识别完成后自动删除加密原帧。MCP 连接清单读取自本机 <code>~/.codex/config.toml</code>，凭据不复制到工作台配置。</p>
+        <p className="life-meta">本机识图使用 Ollama <code>{vision.model || 'qwen3-vl:4b-instruct'}</code>，识别完成后自动删除加密原帧。</p>
       </div>
     </details>
 

@@ -46,6 +46,7 @@ class McpHttpClient {
     try {
       const res = await fetch(this.url, {
         method: 'POST',
+        redirect: 'error',
         headers: this.headers(),
         body: JSON.stringify(payload),
         signal: controller.signal,
@@ -131,13 +132,15 @@ class McpHttpClient {
 }
 
 function extractToolPayload(result) {
-  if (!result) return null;
-  if (result.structuredContent !== undefined) return result.structuredContent;
+  if (!result || result.isError) throw new Error('MCP 工具调用失败，请检查工具参数和授权');
+  if (result.structuredContent != null) return result.structuredContent;
   const content = Array.isArray(result.content) ? result.content : [];
   const textItem = content.find(c => c && c.type === 'text' && typeof c.text === 'string');
-  if (!textItem) return null;
-  try { return JSON.parse(textItem.text); }
-  catch { return { text: textItem.text }; }
+  if (!textItem) throw new Error('MCP 未返回可读取的数据');
+  try {
+    const rows = content.filter(c => c?.type === 'text').map(c => JSON.parse(c.text));
+    return rows.length === 1 ? rows[0] : rows.flat();
+  } catch { throw new Error('MCP 返回了无法解析的文本，请检查工具参数和授权'); }
 }
 
 module.exports = { McpHttpClient, extractToolPayload };

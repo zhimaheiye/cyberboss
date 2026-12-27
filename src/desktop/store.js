@@ -1,12 +1,19 @@
 const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
+const { assertCurrent, written } = require('./data-files');
 
 function writeJson(file, value) {
+  assertCurrent(file);
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const temp = `${file}.${crypto.randomUUID()}.tmp`;
-  fs.writeFileSync(temp, JSON.stringify(value, null, 2) + "\n", { mode: 0o600 });
-  fs.renameSync(temp, file);
+  const text = JSON.stringify(value, null, 2) + "\n";
+  try {
+    fs.writeFileSync(temp, text, { mode: 0o600, flag:'wx' });
+    assertCurrent(file);
+    fs.renameSync(temp, file);
+    written(file,text);
+  } finally { fs.rmSync(temp,{force:true}); }
 }
 
 function createNote(dir, name, text) {
@@ -74,7 +81,15 @@ class DesktopStore {
     }
     this.save();
   }
-  save() { writeJson(this.file, this.data); }
+  save() {
+    try { writeJson(this.file, this.data); }
+    catch (error) {
+      // Preserve in-flight updates if an offline-only edit collides with a live run.
+      try { writeJson(path.join(this.dir,'conflicts',this.recoveryName ||= 'desktop-' + crypto.randomUUID() + '.json'),this.data); }
+      catch { /* Report the original write error. */ }
+      throw error;
+    }
+  }
   add(collection, value) {
     const record = { id: crypto.randomUUID(), createdAt: new Date().toISOString(), ...value };
     this.data[collection].push(record);
@@ -129,10 +144,16 @@ class DesktopStore {
       return { name:savedName, saved:true };
     }
     const exists = fs.existsSync(file);
+    if (!exists && args.expectedText != null && args.expectedText !== '') throw new Error('原笔记已被移动或删除，请重新读取后保存');
     if (exists && args.expectedText !== fs.readFileSync(file, "utf8")) throw new Error("记忆已存在或已变化，请重新读取再保存");
     const temp = `${file}.${crypto.randomUUID()}.tmp`;
-    fs.writeFileSync(temp, text, { mode: 0o600 });
-    fs.renameSync(temp, file);
+    try {
+      fs.writeFileSync(temp,text,{mode:0o600,flag:'wx'});
+      if (exists) {
+        if (args.expectedText !== fs.readFileSync(file,'utf8')) throw new Error('笔记已变化，请重新读取后保存');
+        fs.renameSync(temp,file);
+      } else fs.linkSync(temp,file);
+    } finally { fs.rmSync(temp,{force:true}); }
     this.noteRevision++;
     return { name, saved: true };
   }

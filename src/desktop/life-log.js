@@ -27,12 +27,10 @@ function dayStartMs(dateKey) {
 }
 
 function readJsonSafe(file, fallback) {
-  try {
-    if (!fs.existsSync(file)) return fallback;
-    return JSON.parse(fs.readFileSync(file, 'utf8'));
-  } catch {
-    return fallback;
-  }
+  if (!fs.existsSync(file)) return fallback;
+  const data = JSON.parse(fs.readFileSync(file, 'utf8'));
+  require('./data-files').validate('life/' + path.basename(file),data);
+  return data;
 }
 
 function cleanText(value, limit = 300) {
@@ -130,8 +128,10 @@ class LifeLog {
     this.plans = readJsonSafe(this.plansFile, []);
     this.sleepRecords = readJsonSafe(this.sleepFile, []);
     this.examples = readJsonSafe(this.examplesFile, []);
-    this.sourcesConfig = readJsonSafe(this.sourcesFile, { activity: '', sleep: '', excludedApps: [] });
+    this.sourcesConfig = readJsonSafe(this.sourcesFile, { excludedApps: [] });
     this.undoEntries = readJsonSafe(this.undoFile, []);
+    const editFile = path.join(this.dir,'external-edit.json');
+    this.externalEditAt = fs.existsSync(editFile) ? JSON.parse(fs.readFileSync(editFile,'utf8')).at : 0;
     this.tombstones = readJsonSafe(this.tombstonesFile, []);
     this.processedMessages = new Set();
     this._obsCache = null;
@@ -180,7 +180,7 @@ class LifeLog {
       const lines = fs.readFileSync(this.obsFile, 'utf8').split(/\r?\n/);
       for (const line of lines) {
         if (!line.trim()) continue;
-        try { list.push(JSON.parse(line)); } catch {}
+        list.push(JSON.parse(line));
       }
     }
     this._obsCache = list;
@@ -188,14 +188,22 @@ class LifeLog {
   }
 
   rewriteObservations(list) {
-    this._obsCache = list;
+    const { assertCurrent, written } = require('./data-files');
+    assertCurrent(this.obsFile);
     const content = list.map(o => JSON.stringify(o)).join('\n') + (list.length ? '\n' : '');
-    const tmp = `${this.obsFile}.tmp`;
-    fs.writeFileSync(tmp, content, 'utf8');
-    fs.renameSync(tmp, this.obsFile);
+    const tmp = `${this.obsFile}.${crypto.randomUUID()}.tmp`;
+    try {
+      fs.writeFileSync(tmp, content, { mode:0o600, flag:'wx' });
+      assertCurrent(this.obsFile);
+      fs.renameSync(tmp, this.obsFile);
+      written(this.obsFile);
+      this._obsCache = list;
+    } finally { fs.rmSync(tmp,{force:true}); }
   }
 
   appendObservation(partial) {
+    const { assertCurrent, written } = require('./data-files');
+    assertCurrent(this.obsFile);
     const list = this.readObservations();
     const obs = {
       id: crypto.randomUUID(),
@@ -217,8 +225,10 @@ class LifeLog {
     if (list.length > 20000) list.splice(0, list.length - 20000);
     try {
       fs.appendFileSync(this.obsFile, JSON.stringify(obs) + '\n', 'utf8');
-    } catch {
-      this.rewriteObservations(list);
+      written(this.obsFile);
+    } catch (error) {
+      this._obsCache = null;
+      throw error;
     }
     return obs;
   }
@@ -629,6 +639,8 @@ class LifeLog {
       ? this.undoEntries.findIndex(r => r.id === receiptId)
       : this.undoEntries.length - 1;
     if (idx === -1) throw new Error('未找到可撤销的记录');
+    if (Date.parse(this.undoEntries[idx].at) <= this.externalEditAt)
+      throw new Error('这次操作之后有外部修改，无法直接恢复旧快照');
     const [receipt] = this.undoEntries.splice(idx, 1);
     this.segments = receipt.snapshot.segments || [];
     this.plans = receipt.snapshot.plans || [];
@@ -1106,7 +1118,7 @@ class LifeLog {
 
     const capture = this.app.activityCapture?.view() || { running: false, paused: true, backlog: 0, gaps: [], excludedApps: this.getExcludedApps() };
     const vision = this.app.activityVision?.view() || { state: 'idle' };
-    const sources = this.app.lifeSources?.view() || { bindings: this.sourcesConfig, servers: [], status: {} };
+    const sources = this.app.lifeSources?.view() || { status: {} };
 
     return {
       lifeDay: targetDay,
@@ -1115,8 +1127,7 @@ class LifeLog {
       sleep,
       plans,
       status: { capture, vision, sources: sources.status },
-      bindings: { activity: this.sourcesConfig.activity || '', sleep: this.sourcesConfig.sleep || '' },
-      servers: sources.servers || [],
+      bindings: sources.bindings,
       recentUndo: this.undoEntries.slice(-5).map(u => ({ id: u.id, label: u.label, at: u.at })),
     };
   }

@@ -4,7 +4,9 @@
 
 ## 当前批次
 
-已实现[AI 主动记录日常活动与生活日程](../features/personal-activity-plan.md)第一版源码：`src/desktop/activity-capture.ps1` + `activity-capture.js`（前台窗口与 WinRT 媒体状态采集、隐私进程/标题门控、DPAPI 保护的 AES-256-GCM 帧缓存、去重与 2 GB 上限），`activity-vision.js`（固定本机 Ollama `qwen3-vl:4b-instruct`，空闲/GPU 低负载单路识图与叙述润色，识别写入后删除加密帧），`life-log.js`（动态分段、短暂插曲、伴随媒体、生活日划分、计划分离、人工编辑/拆分/合并/调整/删除墓碑、范例学习、口述记录与撤销），`mcp-http.js` + `life-sources.js`（读取 `~/.codex/config.toml` 的 HTTP MCP 服务，统一绑定活动与睡眠来源），`web/src/LifeTimeline.jsx`（接入 `Records.jsx` 的生活时间线页，`web/sw.js` 升至 `v17`），并新增 `cb_life` 工具与 `templates/desktop-instructions.md` 规则。外部 AI 一律不接收活动数据。已只读核对 `http://127.0.0.1:11434/api/tags` 含 `qwen3-vl:4b-instruct`，以及 `~/.codex/config.toml` 中 `vegila` / `health` 为 HTTP 类型。待重启工作台加载，并在界面绑定来源后实机验证；未运行测试、构建、语法检查、浏览器或采集脚本实测。
+已接入[本机数据与迁移](../features/local-data.md)与设置页说明，新增 `npm run data -- schema`。时间线固定使用 Veglia 与华为运动健康，取消选源，按最近三天读取睡眠。用户反馈重启并刷新后已能获取睡眠数据，未确定当时加载的代码版本。完整批次下次启动加载。待用隔离副本验收外部修改冲突、批处理回退与恢复。本批未运行验证或迁移。
+
+已实现[AI 主动记录日常活动与生活日程](../features/personal-activity-plan.md)第一版源码：`src/desktop/activity-capture.ps1` + `activity-capture.js`（前台窗口与 WinRT 媒体状态采集、隐私进程/标题门控、DPAPI 保护的 AES-256-GCM 帧缓存、去重与 2 GB 上限），`activity-vision.js`（固定本机 Ollama `qwen3-vl:4b-instruct`，空闲/GPU 低负载单路识图与叙述润色，识别写入后删除加密帧），`life-log.js`（动态分段、短暂插曲、伴随媒体、生活日划分、计划分离、人工编辑/拆分/合并/调整/删除墓碑、范例学习、口述记录与撤销），`mcp-http.js` + `life-sources.js`（读取 `~/.codex/config.toml` 的 HTTP MCP 服务，统一绑定活动与睡眠来源），`web/src/LifeTimeline.jsx`（接入 `Records.jsx` 的生活时间线页，`web/sw.js` 升至 `v17`），并新增 `cb_life` 工具与 `templates/desktop-instructions.md` 规则。外部 AI 一律不接收活动数据。已只读核对 `http://127.0.0.1:11434/api/tags` 含 `qwen3-vl:4b-instruct`，以及 `~/.codex/config.toml` 中 `vegila` / `health` 为 HTTP 类型。待下次启动后确认固定来源同步结果；未运行测试、构建、语法检查、浏览器或采集脚本实测。
 
 升级模型选择器为可搜索且统一显示规范模型 ID 的组件（`web/src/MagpieSettings.jsx`、`web/src/Settings.jsx`、`web/views.css`、`src/desktop/main-api.js`）：主 API、Magpie、网络回退和托管事项共用 `MagpieModelField` 搜索下拉，支持按模型 ID 与显示名称多关键词实时筛选、一键使用自定义 ID，并统一以 `id` 为主显示文本（避免选前显示 `name`、保存后显示 `id` 的不一致）；`Settings.jsx` Codex 下拉同步改为 `id` 优先显示；`main-api.js` 修复切换新接口地址拉取后点击保存会清空刚拉取目录的问题。待重启工作台并刷新页面验收；未运行测试、构建或浏览器验证。
 

@@ -113,7 +113,7 @@ class DesktopApp {
       activity: { capture: this.activityCapture.view(), vision: this.activityVision.view(), sources: this.lifeSources.view().status },
       learnedSkills: this.skills.invoke({ action: "list" }),
       ...observationViews(d.observations), agent: this.agent.view(), taskService: { url: this.todo.url, error: this.todo.error },
-      memoryDir: path.join(this.store.dir, "memory"), stateDir: this.store.dir, error: this.error || "",
+      memoryDir: path.join(this.store.dir, "memory"), stateDir: this.store.dir, error: [this.fileError,this.error].filter(Boolean).join(' · '),
       pushPublicKey: d.vapid?.publicKey, nextCheckinAt: d.nextCheckinAt, quiet: this.notifications.isQuiet(),
       pending: this.queue.peekForAccount("desktop").length, taskRevision: this.taskRevision, taskHistoryRevision: d.taskEvents.length,
       toolboxRevision: this.toolbox.revision, quotaRevision: this.quotas.revision, resourceRevision: this.resources.revision, resourceError:this.resourceError || null, noteRevision: this.store.noteRevision, habitsRevision: this.habits.revision,
@@ -249,7 +249,7 @@ class DesktopApp {
     if (!skip) await this.notifications.flush();
   }
   async tick() {
-    if (this.stopped) return;
+    if (this.stopped || this.store.fileConflict) return;
     // Register legacy IDs before normal run retention can discard their references.
     this.threadMaintenance.discover();
     this.retention.tick();

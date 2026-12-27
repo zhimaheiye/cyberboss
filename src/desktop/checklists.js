@@ -51,6 +51,15 @@ class Checklists {
     writeJson(this.file, { version: 1, items });
     this.items = items;
   }
+  reload(items) {
+    for (const [id,run] of this.runs) {
+      const old = this.items?.find(row => row.id === id), next = items.find(row => row.id === id);
+      if (!old || !next) this.runs.delete(id);
+      else if (old.version !== next.version) this.start(id,retainedChecks(old,run.checked,next.steps));
+    }
+    this.items = items;
+    this.revision++;
+  }
   view(item) {
     return { ...item, run: this.runs.get(item.id) || null };
   }

@@ -2,7 +2,7 @@
 
 状态：第一版源码已实现（2026-12-27），待重启工作台并实机验证（未运行测试、构建、语法检查或浏览器验收）。由 Windows 工作台在后台汇合本机观察、Veglia 多设备活动、华为运动健康睡眠和用户口述，自动写入现有生活时间线。不需要打开页面、手动写日志或关联待办。没有每日审核、额外全天回顾或弹窗提醒。
 
-已落地模块：`src/desktop/activity-capture.ps1`、`activity-capture.js`、`activity-vision.js`、`life-log.js`、`mcp-http.js`、`life-sources.js`、`web/src/LifeTimeline.jsx`，并接入 `app.js`、`server.js`、`tools.js`（`cb_life`）、`magpie-agent.js`、`templates/desktop-instructions.md`、`web/src/Records.jsx`、`web/views.css`、`web/sw.js`（`v17`）。本机识图与叙述固定使用 Ollama `qwen3-vl:4b-instruct`，外部 AI 不接收活动数据。待重启后在时间线「多设备与睡眠来源绑定」中选定 HTTP MCP 服务完成首轮同步探测。
+已落地模块：`src/desktop/activity-capture.ps1`、`activity-capture.js`、`activity-vision.js`、`life-log.js`、`mcp-http.js`、`life-sources.js`、`web/src/LifeTimeline.jsx`，并接入 `app.js`、`server.js`、`tools.js`（`cb_life`）、`magpie-agent.js`、`templates/desktop-instructions.md`、`web/src/Records.jsx`、`web/views.css`、`web/sw.js`（`v17`）。本机识图与叙述固定使用 Ollama `qwen3-vl:4b-instruct`，外部 AI 不接收活动数据。待下次启动后确认固定来源同步结果
 
 ## 用户实际看到什么
 
@@ -73,7 +73,7 @@
 
 ## 统一 MCP 连接与多设备融合
 
-借鉴「我的日程」对系统 MCP 的引用方式。在工作台设置里集中管理连接、鉴权和可用工具。时间线仅展示绑定结果、最近成功时间、来源覆盖、异常原因和重试入口。活动绑定 Veglia，睡眠绑定华为运动健康，首次选定后按稳定连接标识保存。重启、聊天模型切换和服务排序变化均不改变绑定。凭据只留安全存储，不复制到日程配置。
+工作台固定从本机 Codex 配置读取 Veglia（`vegila`）和华为运动健康（`health`）的 HTTP 地址及凭据引用。Codex 自身的工具启用标志不控制工作台的独立连接。旧版来源选择忽略，保留排除应用。时间线只展示同步结果和重试。睡眠用 `get_sleep_records({days:3})`，区分空列表、部分记录异常、解析失败和工具报错。凭据不复制到日程配置。
 
 1. **建立连接**　检查所需工具，区分服务可连接、实际读取成功但无数据、鉴权失效、工具缺失和离线。当前对话可用的连接不等于桌面后台已有权限。实现时先核对桌面进程能否直接复用，缺少时通过统一入口接入。失效时保留原绑定，不自动换服务。
 2. **持续读取**　后台启动和恢复后同步。运行时用 `get_context` 读综合状态，通过 `get_devices_activity`、`get_device_activity`、`get_phone_activity` 按需补充各设备近期活动。睡眠单独低频刷新并回看近期变化。记录每个来源的成功进度，失败独立重试。设备端没有保留的历史不外推。首版不通过 MCP 远程截图或控制设备。

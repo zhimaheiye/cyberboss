@@ -274,7 +274,7 @@ class ActivityVision {
         { role: 'system', content: NARRATIVE_SYSTEM_PROMPT },
         { role: 'user', content: lines.join('\n') },
       ])).trim().replace(/^["「『]|["」』]$/g, '').slice(0, 120);
-      if (text) {
+      if (text && this.lifeLog.segments.includes(seg)) {
         this.lifeLog.applyNarrative(seg.id, text);
         this.app.pageRevisions.life = (this.app.pageRevisions.life || 0) + 1;
       }
