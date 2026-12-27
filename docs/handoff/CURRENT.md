@@ -4,6 +4,8 @@
 
 ## 当前批次
 
+[本机活动记录与事务更新](../features/personal-activity-plan.md)已完成分期设计，尚未实施。下一步优先利用允许范围内的现有来源还原活动、恢复上下文和预览待办进展。
+
 升级模型选择器为可搜索且统一显示规范模型 ID 的组件（`web/src/MagpieSettings.jsx`、`web/src/Settings.jsx`、`web/views.css`、`src/desktop/main-api.js`）：主 API、Magpie、网络回退和托管事项共用 `MagpieModelField` 搜索下拉，支持按模型 ID 与显示名称多关键词实时筛选、一键使用自定义 ID，并统一以 `id` 为主显示文本（避免选前显示 `name`、保存后显示 `id` 的不一致）；`Settings.jsx` Codex 下拉同步改为 `id` 优先显示；`main-api.js` 修复切换新接口地址拉取后点击保存会清空刚拉取目录的问题。待重启工作台并刷新页面验收；未运行测试、构建或浏览器验证。
 
 修复 OpenRouter 模型拉取 `HTTP 404` 及「清除密钥」覆盖新密钥陷阱（`src/desktop/openai-client.js`、`main-api.js`、`magpie.js`、`retrieval.js`、`web/src/MainApiSettings.jsx`、`web/src/MagpieSettings.jsx`）：`normalizeEndpoint()` 对 `openrouter.ai` 自动归一化为 `/api/v1`，非 JSON 404 增加路径提示；输入新 API Key 优先于 `clearKey` 并与「清除密钥」复选框互斥，同步补充提示说明。本机已直接验证 `https://openrouter.ai/api/v1/models` 返回 200（491 个模型）。待重启工作台并刷新页面验收；未运行测试、构建或浏览器验证。
