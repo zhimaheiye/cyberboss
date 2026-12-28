@@ -84,7 +84,9 @@ async function startDesktop(config) {
           return json(res, 200, app.wishes.view());
         }
         if (req.method === 'GET' && url.pathname === '/api/life') {
-          return json(res, 200, app.lifeLog.view(url.searchParams.get('day')));
+          const day = url.searchParams.get('day');
+          const view = auth ? require('./life-log').lifeTool(app, { action: 'list', day }) : app.lifeLog.view(day, true);
+          return json(res, 200, view);
         }
         if (req.method === 'GET' && url.pathname === '/api/habits') return json(res, 200, app.habits.view());
         if (req.method === 'GET' && url.pathname === '/api/habits/history') return json(res, 200,
@@ -256,6 +258,7 @@ async function startDesktop(config) {
               await app.lifeSources.retry(body.target);
               result = app.lifeLog.view(body.day);
             } else throw new Error('未知生活时间线操作');
+            if (auth) result = require('./life-log').withoutLocalNames(result);
             break;
           }
           case '/api/decision-guide': return json(res, 200, app.decisionGuide.save(body));

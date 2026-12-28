@@ -34,6 +34,8 @@
 
 Moraine 长期记忆默认单独在 `data/moraine`。若指定了工作台目录，默认为其下的 `moraine`，可另用 `CYBERBOSS_MORAINE_DIR` 覆盖。主文件为 beta-store.json，写入使用 Moraine 管理接口。Codex 原始会话、系统环境变量、外部 MCP 配置、浏览器状态、外部笔记库、外链文件与其他应用数据库不在本备份内。
 
+时间线的应用与项目线索属于私密明文。`life/observations.jsonl` 可含进程、窗口提取的 `localSubject` 和本机识图的 `analysis.localSubject`。`life/segments.json` 的 `deviceEvents[]` 可含 `localApp`、`localSubject` 和快照时刻 `observedAt`。旧记录缺少字段时回退到现有线索。上述文件和 `undo.json` 中的历史快照一起私下备份和恢复。原记录 ID 不变。精简回顾 `review` 按查询生成，`first` 和 `count` 对应当时列表中的首条 ID 和连续条数。编辑前重新读取列表。工具用 `cb_life summary` 获取不含本机名称字段的回顾。
+
 ## 工作台运行时
 
 - 普通笔记正文和常用业务文件可外部编辑。先读最新版，保留未知字段、ID 与历史。写到同目录临时文件，核对原件未变化后再原子替换。不要多方同时编辑同一文件。

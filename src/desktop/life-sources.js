@@ -3,6 +3,7 @@ const os = require('os');
 const path = require('path');
 const { McpHttpClient, extractToolPayload } = require('./mcp-http');
 const { classifyPage } = require('./activity-clues');
+const { shortName, windowSubject } = require('./activity-names');
 const { DEFAULT_EXCLUDED_APPS, SENSITIVE_TITLE_RE, normalizeApp } = require('./activity-capture');
 
 const CONTEXT_INTERVAL_MS = 5 * 60 * 1000;
@@ -127,7 +128,10 @@ function generalizeRemoteActivity(deviceType, app, label, title, excludedApps = 
   if (['角色互动', '影视页面', '视频页面'].includes(page)) {
     return { activity_type: page, topic: (isPhone ? '用手机浏览' : '浏览') + (page === '角色互动' ? '角色互动页面' : page) };
   }
-  if (/微信|wechat|qq|telegram|discord|slack|lark|feishu|钉钉|dingtalk|短信|message|sms|mail|邮件|whatsapp|line/.test(lower)) {
+  if (['阅读', '学习', '写作', '音乐', '游戏', '开发'].includes(page)) {
+    return { activity_type: page, topic: (isPhone ? '用手机打开' : '在另一台电脑打开') + (page === '开发' ? '开发工具' : page + '类应用') };
+  }
+  if (/微信|wechat|\bqq\b|telegram|discord|slack|lark|feishu|钉钉|dingtalk|短信|message|sms|mail|邮件|whatsapp|\bline\b/.test(lower)) {
     return { activity_type: 'chat', topic: isPhone ? '用手机打开通讯应用' : '使用通讯应用' };
   }
   if (/bili|哔哩|youtube|抖音|douyin|tiktok|快手|netflix|爱奇艺|腾讯视频|优酷|video|player|mpv|vlc|potplayer/.test(lower)) {
@@ -136,13 +140,13 @@ function generalizeRemoteActivity(deviceType, app, label, title, excludedApps = 
   if (/music|音乐|spotify|netease|网易云|qq音乐|apple music|podcast|播客/.test(lower)) {
     return { activity_type: '音乐', topic: isPhone ? '用手机打开音乐应用' : '使用音乐应用' };
   }
-  if (/code|vscode|cursor|windsurf|idea|webstorm|pycharm|zed|terminal|powershell|cmd|wt\.exe|bash|git|codex|antigravity|claude/.test(lower)) {
+  if (/\b(code|vscode|cursor|windsurf|idea|webstorm|pycharm|zed|terminal|powershell|cmd|wt\.exe|bash|git|codex|antigravity|claude)\b/.test(lower)) {
     return { activity_type: 'coding', topic: isPhone ? '用手机打开开发工具' : '在另一台电脑使用开发工具' };
   }
   if (/chrome|edge|firefox|safari|brave|opera|browser|浏览器|夸克|arc/.test(lower)) {
     return { activity_type: 'browse', topic: isPhone ? '用手机浏览网页' : '在另一台电脑浏览网页' };
   }
-  if (/read|阅读|kindle|微信读书|obsidian|notion|pdf|book|书|zotero|笔记|note/.test(lower)) {
+  if (/read|阅读|kindle|微信读书|obsidian|notion|pdf|book|zotero|笔记|note/.test(lower)) {
     return { activity_type: 'reading', topic: isPhone ? '用手机阅读' : '在另一台电脑阅读' };
   }
   if (/game|steam|epic|原神|崩坏|星穹|如鸢|王者|和平|game/.test(lower)) {
@@ -152,6 +156,16 @@ function generalizeRemoteActivity(deviceType, app, label, title, excludedApps = 
     activity_type: isPhone ? 'phone' : 'device',
     topic: isPhone ? '使用手机' : '使用其他电脑',
   };
+}
+
+function remoteClue(type, foreground = {}, excluded, labels) {
+  const { app, label, title = '' } = foreground || {};
+  const clue = generalizeRemoteActivity(type, app, label, title, excluded, labels);
+  if (clue.activity_type === 'private') return clue;
+  const phone = /phone|android|ios|mobile/i.test(String(type || ''));
+  const localApp = (phone && shortName(label)) || shortName(normalizeApp(app));
+  const localSubject = windowSubject(normalizeApp(app), String(title), clue.activity_type);
+  return { ...clue, ...(localApp ? { localApp } : {}), ...(localSubject ? { localSubject } : {}) };
 }
 
 function parseVegliaEvents(deviceLabel, deviceType, events, excludedApps = [], labels) {
@@ -174,12 +188,11 @@ function parseVegliaEvents(deviceLabel, deviceType, events, excludedApps = [], l
     const endTs = nextTs !== null && nextTs > ts && nextTs - ts <= REMOTE_EVENT_JOIN_GAP_MS
       ? Math.min(nextTs, ts + REMOTE_EVENT_MAX_SPAN_MS)
       : ts + 60 * 1000;
-    const gen = generalizeRemoteActivity(deviceType, ev.app, ev.label, ev.title, excludedApps, labels);
+    const gen = remoteClue(deviceType, ev, excludedApps, labels);
     spans.push({
       start: new Date(ts).toISOString(),
       end: new Date(Math.max(endTs, ts + 60 * 1000)).toISOString(),
-      topic: gen.topic,
-      activity_type: gen.activity_type,
+      ...gen,
       device: deviceLabel,
     });
   }
@@ -203,13 +216,13 @@ function parseVegliaSnapshot(payload, isLocalFn, excludedApps = [], labels) {
     const ts = tsIso ? Date.parse(tsIso) : NaN;
     if (!Number.isFinite(ts)) continue;
     const devLabel = String(d.device_id || d.device_name || 'other-device').trim();
-    const gen = generalizeRemoteActivity(d.device_type, d.foreground?.app, d.foreground?.label, d.foreground?.title, excludedApps, labels);
+    const gen = remoteClue(d.device_type, d.foreground, excludedApps, labels);
+    if (!gen.localApp && ['phone', 'device'].includes(gen.activity_type)) continue;
     if (!byDevice.has(devLabel)) byDevice.set(devLabel, []);
     byDevice.get(devLabel).push({
       start: new Date(ts - 60 * 1000).toISOString(),
       end: new Date(ts).toISOString(),
-      topic: gen.topic,
-      activity_type: gen.activity_type,
+      ...gen, observedAt: new Date(ts).toISOString(),
     });
   }
   return byDevice;
@@ -346,12 +359,11 @@ class LifeSources {
             const curTsIso = toIso(payload.current.lastHeartbeatTs);
             const curTs = curTsIso ? Date.parse(curTsIso) : NaN;
             if (Number.isFinite(curTs) && Date.now() - curTs < 5 * 60 * 1000) {
-              const gen = generalizeRemoteActivity('android_phone', payload.current.app, payload.current.label, '', excludedApps, labels);
-              spans.push({
+              const gen = remoteClue('android_phone', payload.current, excludedApps, labels);
+              if (gen.localApp || gen.activity_type !== 'phone') spans.push({
                 start: new Date(curTs - 60 * 1000).toISOString(),
                 end: new Date(curTs).toISOString(),
-                topic: gen.topic,
-                activity_type: gen.activity_type,
+                ...gen, observedAt: new Date(curTs).toISOString(),
               });
             }
           }

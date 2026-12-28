@@ -2,6 +2,8 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { writeJson } = require('./store');
+const { lifeReview } = require('./life-review');
+const { shortName } = require('./activity-names');
 
 const TIMEZONE = 'Asia/Shanghai';
 const MAX_IDLE_GAP_MS = 5 * 60 * 1000;
@@ -211,6 +213,7 @@ class LifeLog {
       endAt: partial.endAt || null,
       kind: partial.kind || 'sample',
       process: partial.process || '',
+      ...(partial.localSubject ? { localSubject: partial.localSubject } : {}),
       page: partial.page || '',
       switched: !!partial.switched,
       device: partial.device || 'local',
@@ -370,7 +373,7 @@ class LifeLog {
     const oldCandidates = [];
     for (const seg of this.segments) {
       const segEnd = toMs(seg.end) ?? Date.now();
-      const locked = seg.userEdited || seg.open || !seg.sources?.includes('local');
+      const locked = seg.userEdited || seg.feeling || seg.open || !seg.sources?.includes('local');
       if (locked || segEnd < minTs) {
         preserved.push(seg);
       } else {
@@ -414,7 +417,7 @@ class LifeLog {
 
       // Skip times already covered by user-edited segments.
       if (preserved.some(p => {
-        if (!p.userEdited) return false;
+        if (!p.userEdited && !p.feeling) return false;
         const ps = toMs(p.start);
         const pe = toMs(p.end);
         return ps !== null && pe !== null && overlapMs(sMs, eMs, ps, pe) > 0;
@@ -723,6 +726,8 @@ class LifeLog {
       ...seg,
       id: seg.id,
       end: atIso,
+      deviceEvents: seg.deviceEvents?.filter(e => toMs(e.observedAt || e.start) < atMs)
+        .map(e => toMs(e.end) > atMs ? { ...e, end: atIso } : e),
       spans: (seg.spans || []).filter(sp => toMs(sp.start) < atMs).map(sp => ({
         ...sp,
         end: toMs(sp.end) > atMs ? atIso : sp.end,
@@ -734,6 +739,8 @@ class LifeLog {
       ...seg,
       id: crypto.randomUUID(),
       start: atIso,
+      deviceEvents: seg.deviceEvents?.filter(e => e.observedAt ? toMs(e.observedAt) >= atMs : toMs(e.end) > atMs)
+        .map(e => toMs(e.start) < atMs ? { ...e, start: atIso } : e),
       spans: (seg.spans || []).filter(sp => toMs(sp.end) > atMs).map(sp => ({
         ...sp,
         start: toMs(sp.start) < atMs ? atIso : sp.start,
@@ -766,6 +773,7 @@ class LifeLog {
       feeling,
       userEdited: true,
       spans: mergeAdjacentSpans([...(first.spans || []), ...(second.spans || [])]),
+      deviceEvents: [...(first.deviceEvents || []), ...(second.deviceEvents || [])],
       interludes: [...(first.interludes || []), ...(second.interludes || [])],
       companions: mergeAdjacentSpans([...(first.companions || []), ...(second.companions || [])]),
       sources: [...new Set([...(first.sources || []), ...(second.sources || [])])],
@@ -889,12 +897,21 @@ class LifeLog {
         overlapMs(toMs(t.start), toMs(t.end), sMs, eMs))) continue;
       if (this.segments.some(seg => seg.userEdited && overlapMs(toMs(seg.start), toMs(seg.end), sMs, eMs))) continue;
       const event = { device, start: sp.start, end: sp.end, activity_type: sp.activity_type || 'device', topic: sp.topic || '使用其他设备' };
+      if (sp.observedAt) event.observedAt = sp.observedAt;
+      if (event.activity_type !== 'private') {
+        if (sp.localApp) event.localApp = sp.localApp;
+        if (sp.localSubject) event.localSubject = sp.localSubject;
+      }
       const ovSeg = this.segments.find(seg => !seg.open && !seg.userEdited &&
         (seg.activity_type === 'private') === (event.activity_type === 'private') &&
         overlapMs(toMs(seg.start) || 0, toMs(seg.end) || 0, sMs, eMs) > 0);
       if (ovSeg) {
-        const exists = (ovSeg.deviceEvents || []).some(x => x.device === device && toMs(x.start) === sMs && toMs(x.end) === eMs && x.activity_type === event.activity_type);
-        if (!exists) {
+        const existing = ovSeg.deviceEvents?.find(x => x.device === device && toMs(x.start) === sMs && toMs(x.end) === eMs && x.activity_type === event.activity_type);
+        if (existing) {
+          for (const key of ['localApp', 'localSubject', 'observedAt']) {
+            if (event[key] && !existing[key]) { existing[key] = event[key]; touched = true; }
+          }
+        } else {
           (ovSeg.deviceEvents ||= []).push(event);
           ovSeg.spans = mergeAdjacentSpans([...(ovSeg.spans || []), { device, start: new Date(sMs).toISOString(), end: new Date(eMs).toISOString() }]);
           if (!ovSeg.sources.includes('veglia')) ovSeg.sources.push('veglia');
@@ -1138,7 +1155,7 @@ class LifeLog {
 
   // ---- View ----
 
-  view(lifeDayParam) {
+  view(lifeDayParam, local = false) {
     const targetDay = /^\d{4}-\d{2}-\d{2}$/.test(String(lifeDayParam || ''))
       ? lifeDayParam
       : this.lifeDayOf(Date.now());
@@ -1146,11 +1163,11 @@ class LifeLog {
     const rStart = toMs(range.start);
     const rEnd = toMs(range.end);
 
-    const samples = [];
+    const samples = [], samplesById = new Map();
     for (const o of this.readObservations()) {
       if (o.kind !== 'sample' || o.device !== 'local' || o.private) continue;
       const ms = toMs(o.at);
-      if (ms >= rStart && ms < rEnd) samples.push({ ms, image: !!o.visionAt, switched: !!o.switched });
+      if (ms >= rStart && ms < rEnd) samples.push({ ms, observation: o });
     }
     samples.sort((a,b) => a.ms - b.ms);
     const segments = this.segments.filter(seg => {
@@ -1168,15 +1185,38 @@ class LifeLog {
           if (samples[mid].ms < start) left = mid + 1;
           else right = mid;
         }
+        const relevant = [];
         for (let i = left; i < samples.length && samples[i].ms < end; i++) {
+          relevant.push(samples[i]);
           basis.windows++;
-          if (samples[i].image) basis.images++;
-          if (samples[i].switched) basis.switches++;
+          if (samples[i].observation.visionAt) basis.images++;
+          if (samples[i].observation.switched) basis.switches++;
+        }
+        samplesById.set(seg.id, relevant);
+        if (local) {
+          basis.visual = relevant.filter(({ observation: o }) => o.visionAt && o.analysis?.topic)
+            .map(({ observation: o }) => ({ at: o.at, topic: o.analysis.topic, actions: o.analysis.actions }));
         }
       }
+      if (local && seg.activity_type !== 'private') {
+        const names = new Set();
+        for (const { observation: o } of samplesById.get(seg.id) || []) {
+          names.add(shortName(o.process));
+          names.add(shortName(o.localSubject) || shortName(o.analysis?.localSubject));
+        }
+        for (const e of seg.deviceEvents || []) {
+          if (e.activity_type === 'private') continue;
+          names.add(shortName(e.localApp));
+          names.add(shortName(e.localSubject));
+        }
+        basis.labels = [...names].filter(Boolean);
+      }
+      const deviceOnly = basis.devices && !seg.sources.includes('local') && !seg.userEdited && !seg.sources.includes('voice');
+      const timed = seg.spans?.length ? seg.spans.filter(s => !basis.devices || s.device === 'local' || s.device === 'voice') : [seg];
       return {
         ...seg, basis,
-        durationMinutes: Math.max(0, Math.round(unionDuration(seg.spans?.length ? seg.spans : [{ start: seg.start, end: seg.end }]) / 60000)),
+        deviceOnly,
+        durationMinutes: deviceOnly || !timed.length ? null : Math.round(unionDuration(timed) / 60000),
       };
     });
 
@@ -1203,11 +1243,13 @@ class LifeLog {
     const sources = this.app.lifeSources?.view() || { status: {} };
 
     const interpretations = this.app.activityInference?.visible(segments) || [];
+    const review = lifeReview(segments, samplesById, interpretations, local);
     for (const seg of segments) delete seg.interpretation;
     return {
       lifeDay: targetDay,
       range,
       segments,
+      review,
       interpretations,
       sleep,
       plans,
@@ -1246,7 +1288,21 @@ function mergeAdjacentSpans(spans) {
 }
 
 function lifeTool(app, args = {}, actor = 'agent') {
+  return withoutLocalNames(lifeAction(app, args, actor));
+}
+
+function withoutLocalNames(result) {
+  // Edit and record receipts can also contain complete segments.
+  return JSON.parse(JSON.stringify(result, (key, value) =>
+    ['localApp', 'localSubject', 'currentProcess', 'excludedApps'].includes(key) ? undefined : value));
+}
+
+function lifeAction(app, args, actor) {
   const { action } = args;
+  if (action === 'summary') {
+    const { lifeDay, range, review, sleep, plans } = app.lifeLog.view(args.day);
+    return { lifeDay, range, review: review.filter(row => row.kind !== 'quiet'), sleep, plans };
+  }
   if (action === 'list') return app.lifeLog.view(args.day);
   if (action === 'record') {
     const messageId = actor === 'agent' ? (require('./page-actions').chatRequest(app)?.id || '') : '';
@@ -1267,4 +1323,4 @@ function lifeTool(app, args = {}, actor = 'agent') {
   throw new Error('未知生活时间线操作');
 }
 
-module.exports = { LifeLog, lifeTool, localDateKey };
+module.exports = { LifeLog, lifeTool, localDateKey, withoutLocalNames };

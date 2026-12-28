@@ -69,6 +69,7 @@ export default function LifeTimeline() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [expanded, setExpanded] = useState({});
+  const [mode, setMode] = useState('review');
   const [dialog, setDialog] = useState(null); // { kind, seg }
 
   const rev = state?.pageRevisions?.life || 0;
@@ -110,14 +111,13 @@ export default function LifeTimeline() {
   const inference = state?.activity?.inference || data?.status?.inference || {};
   const sourceStatus = data?.status?.sources || {};
   const segments = data?.segments || [];
-  const groups = new Map((data?.interpretations || []).map(group => [group.first, group]));
-  const rows = [];
-  for (let index = 0; index < segments.length;) {
-    const group = groups.get(segments[index].id);
-    const count = group?.count || 1;
-    rows.push({ index, group, parts: segments.slice(index, index + count) });
-    index += count;
-  }
+  const review = data?.review || [];
+  const highlights = review.filter(g => g.kind !== 'quiet' && g.kind !== 'apps');
+  const visible = review.filter(g => g.kind !== 'quiet');
+  const raw = mode === 'raw' || !data?.review;
+  const rows = raw ? segments.map((seg, index) => ({ index, first: seg.id, count: 1 }))
+    : mode === 'focus' ? highlights : visible;
+  const indices = new Map(segments.map((s, i) => [s.id, i]));
   const sleep = data?.sleep || [];
   const plans = data?.plans || [];
   const lastUndo = data?.recentUndo?.[data.recentUndo.length - 1];
@@ -183,17 +183,30 @@ export default function LifeTimeline() {
     </div>}
 
     <div className="life-segments">
+      {!!segments.length && data?.review && <>
+        <div className="life-review-modes" role="group" aria-label="时间线显示方式">
+          {[[ 'review', '精简', visible.length ], [ 'focus', '只看事情', highlights.length ], [ 'raw', '原记录', segments.length ]].map(([id, label, count]) =>
+            <button type="button" key={id} aria-pressed={mode === id} onClick={() => setMode(id)}>{label} <small>{count}</small></button>)}
+        </div>
+        {!raw && <span className="life-meta">{rows.length
+          ? '时间表示线索出现的范围，期间可能有空档。点击一段可查看和修改原记录。'
+          : visible.length ? '目前只有应用线索，切换到「精简」查看。' : '只记录到设备状态或隐私应用，具体内容未知。可在「原记录」查看。'}</span>}
+      </>}
       {loading && !data && <p className="life-meta">正在读取生活时间线…</p>}
       {!loading && !segments.length && <p className="life-meta">这个生活日还没有自动记录的活动。后台运行一段时间后会自动出现在这里，也可以点上方「让 AI 帮我」直接说一句记录日程。</p>}
-      {rows.map(({ index, group, parts }) => {
-        const cards = parts.map((seg, offset) => {
+      {rows.map(group => {
+        const index = group.index ?? indices.get(group.first);
+        const key = 'review-' + group.first;
+        const opened = raw || !!expanded[key];
+        const cards = opened && segments.slice(index, index + group.count).map((seg, offset) => {
         const idx = index + offset;
         const nextSeg = segments[idx + 1];
         const isOpen = !!expanded[seg.id];
         return <article key={seg.id} className={`life-seg ${seg.open ? 'is-open' : ''}`}>
           <div className="life-seg-head">
             <time className="life-seg-time">
-              {fmtTime(seg.start, activeDay)} – {seg.open ? '进行中' : fmtTime(seg.end, activeDay)}
+              {seg.deviceOnly ? '设备线索 · ' + fmtTime(seg.deviceEvents?.[0]?.observedAt || seg.start, activeDay)
+                : fmtTime(seg.start, activeDay) + ' – ' + (seg.open ? '进行中' : fmtTime(seg.end, activeDay))}
               {seg.durationMinutes > 0 && !seg.open ? <small>（{seg.durationMinutes} 分钟）</small> : null}
             </time>
             <div className="life-seg-tags">
@@ -203,6 +216,7 @@ export default function LifeTimeline() {
             </div>
           </div>
           <p className="life-seg-text">{seg.text}</p>
+          {!!seg.basis?.labels?.length && <p className="life-meta">{seg.basis.labels.join(' · ')}</p>}
           {seg.feeling && <p className="life-seg-feeling">我的感受：{seg.feeling}</p>}
           <div className="life-seg-actions">
             <Button className="text-button" onClick={() => setExpanded(e => ({ ...e, [seg.id]: !e[seg.id] }))}>{isOpen ? '收起明细' : '展开明细'}</Button>
@@ -215,23 +229,31 @@ export default function LifeTimeline() {
           </div>
           {isOpen && <div className="life-seg-detail">
             {seg.basis?.windows > 0 && <span>这段时间有 {seg.basis.windows} 次窗口采样，记录到 {seg.basis.switches} 次窗口或页面类别变化，已识图 {seg.basis.images} 张。</span>}
+            {seg.basis?.visual?.map((v, i) => <span key={i}>{fmtTime(v.at, activeDay)}　{v.topic}{v.actions?.length ? ' · ' + v.actions.join('、') : ''}</span>)}
             {seg.basis?.devices && <span>其他设备只提供应用活动，未读取远程画面。</span>}
-            {(seg.spans || []).length > 0 && <div><strong>设备时段：</strong>{seg.spans.map((sp, i) => <span key={i} className="life-detail-chip">{sp.device === 'local' ? '本机' : sp.device === 'voice' ? '口述' : sp.device} {fmtTime(sp.start, activeDay)}–{fmtTime(sp.end, activeDay)}</span>)}</div>}
+            {!!seg.deviceEvents?.length && <div><strong>应用线索</strong>{seg.deviceEvents.map((e, i) =>
+              <span key={i} className="life-detail-chip">{fmtTime(e.observedAt || e.start, activeDay)} {e.localApp || e.topic} {e.localSubject}</span>)}</div>}
+            {!seg.deviceOnly && (seg.spans || []).length > 0 && <div><strong>设备时段：</strong>{seg.spans.filter(sp => ['local', 'voice'].includes(sp.device)).map((sp, i) => <span key={i} className="life-detail-chip">{sp.device === 'local' ? '本机' : '口述'} {fmtTime(sp.start, activeDay)}–{fmtTime(sp.end, activeDay)}</span>)}</div>}
             {(seg.interludes || []).length > 0 && <div><strong>插曲：</strong>{seg.interludes.map((it, i) => <span key={i} className="life-detail-chip">{it.topic} {fmtTime(it.start, activeDay)}–{fmtTime(it.end, activeDay)}</span>)}</div>}
             {(seg.companions || []).length > 0 && <div><strong>伴随播放：</strong>{seg.companions.map((cp, i) => <span key={i} className="life-detail-chip">{fmtTime(cp.start, activeDay)}–{fmtTime(cp.end, activeDay)}</span>)}</div>}
           </div>}
         </article>;
         });
-        if (!group) return cards;
-        return <details key={'group-' + group.first} className="life-seg life-interpretation">
-          <summary>
-            <span className="life-seg-time">{fmtTime(group.start, activeDay)} – {fmtTime(group.end, activeDay)}</span>
-            <span className="life-tag">AI 推测 · 待确认</span>
+        if (raw) return cards;
+        const start = fmtTime(group.start, activeDay), end = group.open ? '进行中' : fmtTime(group.end, activeDay);
+        return <article key={key} className={'life-seg life-review ' + group.kind}>
+          <button type="button" className="life-review-toggle" aria-expanded={opened}
+            onClick={() => setExpanded(e => ({ ...e, [key]: !e[key] }))}>
+            <span className="life-seg-head">
+              <span className="life-seg-time">{start}{start !== end && ' – ' + end}</span>
+              <span className="life-meta">{group.kind === 'inference' ? 'AI 推测 · 待确认' : group.kind === 'apps' ? '应用线索' : group.kind === 'personal' ? '个人记录' : '自动整理'} · {group.count} 条 {opened ? '收起' : '展开'}</span>
+            </span>
             <span className="life-seg-text">{group.text}</span>
-            <span className="life-meta">查看或修改 {group.count} 条原记录</span>
-          </summary>
+            {group.detail && <span className="life-meta">{group.detail}</span>}
+            {group.feeling && <span className="life-seg-feeling">我的感受：{group.feeling}</span>}
+          </button>
           {cards}
-        </details>;
+        </article>;
       })}
     </div>
 
@@ -258,7 +280,7 @@ export default function LifeTimeline() {
           <span className="life-meta">{sourceStatusText(sourceStatus.sleep, true)}</span>
           <Button className="secondary" onClick={() => act({ action: 'retrySource', target: 'sleep', day: activeDay }, '已重试同步睡眠')}><RefreshCw size={13}/>重试</Button>
         </div>
-        <p className="life-meta">本机按需截取前台窗口，使用 Ollama <code>{vision.model || 'qwen3-vl:4b-instruct'}</code> 识图后删除加密图片。切换时截图至少间隔 45 秒，稳定使用时约 3 分钟一次。手机和其他电脑只记录应用事件。</p>
+        <p className="life-meta">本机按需截取前台窗口，使用 Ollama <code>{vision.model || 'qwen3-vl:4b-instruct'}</code> 识图后删除加密图片。切换时截图至少间隔 45 秒，稳定使用时约 3 分钟一次。手机和其他电脑只读取应用事件。本机保留应用名和能辨认的项目或作品名，自动提取的名称不交给整段判断。</p>
       </div>
     </details>
 

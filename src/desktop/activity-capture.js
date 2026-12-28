@@ -3,6 +3,7 @@ const path = require('path');
 const crypto = require('crypto');
 const os = require('os');
 const { classifyPage, coarseAnalysis } = require('./activity-clues');
+const { windowSubject } = require('./activity-names');
 const { spawn, execFile } = require('child_process');
 const { createInterface } = require('readline');
 
@@ -365,6 +366,7 @@ class ActivityCapture {
     // Preserve the sequence even if no frame can be taken or processed.
     const obs = this.lifeLog.appendObservation({
       at, kind: 'sample', process: proc, page, switched: changed,
+      localSubject: windowSubject(proc, title, page),
       media: media.map(m => ({ app: m.app, status: m.status })),
       status: 'ready', analysis: coarseAnalysis(page, hasMedia),
     });
