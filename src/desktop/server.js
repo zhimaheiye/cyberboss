@@ -324,7 +324,7 @@ async function startDesktop(config) {
             const events = app.work.emit({ ...body, source: body.source || 'external', key: body.key || require('crypto').randomUUID() }, auth ? 'external' : 'user');
             result = { queued: events.length > 0, events }; break;
           }
-          case "/api/import": result = app.jobs.importHub(String(body.path || "D:\\personal-hub")); break;
+          case "/api/import": if(auth) throw new Error("外部资料仅允许本人从工作台手动导入"); result = app.jobs.importHub(String(body.path || "D:\\personal-hub")); break;
           case "/api/push": result = app.notifications.subscribe(body); break;
           case "/api/read": {
             const message = app.store.data.messages.find(m => m.id === body.id);

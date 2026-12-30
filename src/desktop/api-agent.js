@@ -2,11 +2,47 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
+const net = require('net');
 const { withRun } = require('./run-context');
 const { recordEvent, finishProgress, preview } = require('./run-progress');
 const { readChatImage } = require('./chat-images');
 const { reviewResult, rememberWrite, eligible, repairTools } = require('./api-review');
 const { prepareUndo, reminderUndo, undoTool } = require('./review-undo');
+
+const API_BROWSER_BLOCKED = new Set(['evaluate', 'cdp', 'attach_tab', 'list_browser_tabs', 'upload']);
+function apiBrowserCatalog(tool) {
+  if (tool.name !== 'cb_browser') return tool;
+  return { ...tool, description: tool.description + ' API Key restricted browser: task-owned tabs only; public HTTP(S) navigation; no upload/evaluate/CDP/attach_tab; screenshot and PDF are stored inside the workbench.',
+    inputSchema: { ...tool.inputSchema, properties: { ...tool.inputSchema.properties,
+      action: { enum: tool.inputSchema.properties.action.enum.filter(action => !API_BROWSER_BLOCKED.has(action)) } } } };
+}
+function publicBrowserUrl(raw) {
+  let url;
+  try { url = new URL(String(raw || '')); } catch { throw new Error('请提供完整的公开 HTTP(S) 网页地址'); }
+  const host=url.hostname.toLowerCase();
+  const hostname=host.startsWith('[')?host.slice(1,-1):host.endsWith('.')?host.slice(0,-1):host;
+  const local = hostname === 'localhost' || hostname.endsWith('.localhost') || hostname.endsWith('.local')
+    || !hostname.includes('.') || net.isIP(hostname) !== 0;
+  if (!['http:', 'https:'].includes(url.protocol) || local || url.username || url.password) {
+    throw new Error('API Key 浏览器只能导航公开 HTTP(S) 域名，不访问本机文件、IP 地址、内部主机或带凭据的 URL');
+  }
+  return url.href;
+}
+function constrainApiBrowser(app,run,args) {
+  if(API_BROWSER_BLOCKED.has(args.action)) throw new Error('该浏览器操作超出 API Key 工作台的文件边界');
+  const input={...args,args:{...(args.args||{})},session:'cyberboss-api-'+String(run.jobId||run.id).replace(/[^a-zA-Z0-9_-]/g,'')};
+  if(['navigate','find_tab'].includes(input.action)) input.args.url=publicBrowserUrl(input.args.url);
+  if(input.action==='navigate')input.args.newTab=true;
+  // Select pages through the task's own URL/session, never through caller-supplied tab IDs.
+  for(const key of ['tabId','tab_id','tab_id_','targetId','target_id'])delete input.args[key];
+  for(const key of ['path','file','files','filename','filePath','outputPath','downloadPath']) delete input.args[key];
+  if(['screenshot','save_as_pdf'].includes(input.action)){
+    const dir=path.join(app.store.dir,'browser-artifacts'); fs.mkdirSync(dir,{recursive:true});
+    const ext=input.action==='save_as_pdf'?'pdf':input.args.format==='jpeg'?'jpg':'png';
+    input.args.path=path.join(dir,crypto.randomUUID()+'.'+ext);
+  }
+  return input;
+}
 
 async function userContent(app, run, text) {
   const { messages, jobs } = app.store.data;
@@ -16,7 +52,8 @@ async function userContent(app, run, text) {
   if (run.jobId) {
     context.progress = app.work.state(run.jobId);
     context.inputEvents = run.inputEvents || [];
-    context.reusableSkill = app.skills.read(run.jobId);
+    const reusable=app.skills.describe(run.jobId);
+    context.reusableSkill = reusable?.status==='ready' ? app.skills.read(run.jobId) : reusable ? {status:reusable.status, note:'历史技能仅供追溯，当前定义需重新核验，不把旧步骤作为执行依据'} : null;
   } else if (run.background) {
     context.activeJobs = jobs.filter(j => j.status === 'active' && j.executor !== 'external' && !(Date.parse(j.suppressUntil) > Date.now()))
       .map(({ id, title, contexts, nextRunAt, lastNotifiedAt }) => ({ id, title, contexts, nextRunAt, lastNotifiedAt }));
@@ -112,7 +149,7 @@ class ApiAgent {
     const timer = setTimeout(() => controller.abort(), 15 * 60000);
     try {
       const dialogue = chat && app.store.data.messages.find(m=>m.id===run.queueId)?.pageContext?.goalMode;
-      const allTools = app.tools.listTools();
+      const allTools = app.tools.listTools().map(apiBrowserCatalog);
       const catalog = dialogue ? allTools.filter(t => t.name === 'cb_goals') : allTools;
       let instructions = fs.readFileSync(path.resolve(__dirname, '../../templates/desktop-instructions.md'), 'utf8');
       instructions = instructions.replace(
@@ -216,6 +253,7 @@ class ApiAgent {
             if (!item.arguments || typeof item.arguments !== 'object' || Array.isArray(item.arguments)) throw new Error('工具参数必须是对象');
             const actions = definition.inputSchema.properties?.action?.enum;
             if (actions && !actions.includes(item.arguments.action)) throw new Error('未开放此操作');
+            if(item.tool==='cb_browser') item.arguments=constrainApiBrowser(app,run,item.arguments);
             repair?.before(item.tool, item.arguments);
             let capture;
             if (!repair && reviewMode === 'repair') {

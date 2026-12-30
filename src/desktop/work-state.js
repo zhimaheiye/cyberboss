@@ -74,7 +74,7 @@ class WorkState {
     const target = foreground ? 'foreground:' + require('./foreground').appName(args.target) : text(args.target || old?.target, 1000);
     if (!['reference', 'file', 'event'].includes(kind) || !target) throw new Error('请选择订阅类型并填写来源');
     if (kind === 'reference' && target === `job:${encodeURIComponent(args.jobId)}`) throw new Error('不能订阅事项自身的进展，以免每次执行再次触发');
-    if (kind === 'file' && !path.isAbsolute(target)) throw new Error('请填写单个本地文件的绝对路径');
+    if (kind === 'file' && args.enabled !== false) await this.localNotePath(target);
     const value = { id: old?.id || crypto.randomUUID(), jobId: args.jobId, kind, target,
       enabled: args.enabled !== false, version: (old?.version || 0) + 1, updatedAt: now(), actor,
       condition: text(args.condition === undefined ? old?.condition : args.condition, 2000), ...(old && kind === old.kind && target === old.target ? { fingerprint: old.fingerprint, error: old.error, checkedAt: old.checkedAt } : {}) };
@@ -87,11 +87,23 @@ class WorkState {
     if (old) subscriptions[subscriptions.indexOf(old)] = value; else subscriptions.push(value);
     this.store.save(); this.app.changed(); return value;
   }
+  async localNotePath(target) {
+    if(!path.isAbsolute(target) || !['.md','.txt'].includes(path.extname(target).toLowerCase())) throw new Error('文件订阅只允许工作台 memory 内的普通 Markdown/文本笔记');
+    const base=await fs.realpath(this.store.dir);
+    const root=await fs.realpath(path.join(this.store.dir,'memory'));
+    const rootRel=path.relative(base,root);
+    if(!rootRel || rootRel==='..' || rootRel.startsWith('..'+path.sep) || path.isAbsolute(rootRel))throw new Error('工作台笔记目录不能指向工作台外');
+    const actual=await fs.realpath(target);
+    const rel=path.relative(root,actual);
+    if(!rel || rel.startsWith('..'+path.sep) || rel==='..' || path.isAbsolute(rel)) throw new Error('不能订阅工作台外文件；请先导入工作台笔记');
+    return actual;
+  }
   async readSource(s) {
     if (s.kind === 'reference') return this.app.retrieval.sources.read(s.target);
-    const stat = await fs.stat(s.target);
+    const actual=await this.localNotePath(s.target);
+    const stat = await fs.stat(actual);
     if (!stat.isFile() || stat.size > 1024 * 1024) throw new Error('订阅文件须为不超过 1 MB 的文本文件');
-    const content = await fs.readFile(s.target, 'utf8');
+    const content = await fs.readFile(actual, 'utf8');
     if (content.includes('\0')) throw new Error('订阅仅支持文本文件');
     return { hash: hash(content), text: content, title: path.basename(s.target) };
   }
