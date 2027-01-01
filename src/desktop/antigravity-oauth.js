@@ -815,5 +815,7 @@ module.exports = {
   loadStore,
   saveStore,
   rowIdFor,
+  detectProxy,
+  createProxyAgent,
   accountIdFor,
 };

@@ -64,6 +64,7 @@ class JobService {
     this.store = store;
     let migrated = false;
     for (const job of this.list()) {
+      if(job.browserMode===undefined&&job.instructions?.startsWith('[后台只读：不打开浏览器]')){job.browserMode='none';migrated=true;}
       if (job.executor === 'magpie' && job.kind !== 'reminder') { job.executor = 'external'; migrated = true; }
       if (job.executor !== 'external' && job.executor !== 'main') { job.executor = 'main'; migrated = true; }
       if (job.executor === 'external' && this.trackOnly(job)) migrated = true;
@@ -104,6 +105,7 @@ class JobService {
       minimumGapMinutes: Number(input.minimumGapMinutes ?? existing?.minimumGapMinutes ?? 1440),
       notificationCadence: input.notificationCadence ?? existing?.notificationCadence ?? ((input.minimumGapMinutes ?? existing?.minimumGapMinutes ?? 1440) == 1440 ? 'daily' : 'interval'),
       contexts: String(input.contexts ?? existing?.contexts ?? ""),
+      browserMode: input.browserMode ?? existing?.browserMode ?? 'allowed',
       blocker: (input.status ?? existing?.status) === 'blocked' ? input.blocker ?? existing?.blocker ?? null : null,
       taskId: String(input.taskId ?? existing?.taskId ?? ""),
       todoVisibility: input.todoVisibility ?? existing?.todoVisibility ?? 'auto',
@@ -113,6 +115,8 @@ class JobService {
     };
     if (!job.title || job.title.length > 300 || job.instructions.length > 50000) throw new Error("请填写标题，执行说明最多 5 万字");
     if (!KINDS.includes(job.kind) || !STATUSES.includes(job.status)) throw new Error("任务类型或状态不正确");
+    if(!['allowed','none'].includes(job.browserMode))throw Error('无效浏览器权限');
+    if(actor==='agent'&&job.browserMode!==(existing?.browserMode??'allowed'))throw Error('浏览器权限仅由用户设置');
     if (input.onlyIfTaskOpen !== undefined && typeof input.onlyIfTaskOpen !== 'boolean') throw new Error('仅在待办未完成时提醒的设置无效');
     job.onlyIfTaskOpen = job.kind === 'reminder' && job.schedule?.type === 'once' && !!job.taskId.trim()
       && (input.onlyIfTaskOpen ?? (job.taskId === existing?.taskId && existing?.onlyIfTaskOpen === true));

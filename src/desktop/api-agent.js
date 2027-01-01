@@ -30,7 +30,7 @@ function publicBrowserUrl(raw) {
 }
 function constrainApiBrowser(app,run,args) {
   if(API_BROWSER_BLOCKED.has(args.action)) throw new Error('该浏览器操作超出 API Key 工作台的文件边界');
-  const input={...args,args:{...(args.args||{})},session:'cyberboss-api-'+String(run.jobId||run.id).replace(/[^a-zA-Z0-9_-]/g,'')};
+  const input={...args,args:{...(args.args||{})},session:'cyberboss-api-'+String(run.id).replace(/[^a-zA-Z0-9_-]/g,'')};
   if(['navigate','find_tab'].includes(input.action)) input.args.url=publicBrowserUrl(input.args.url);
   if(input.action==='navigate')input.args.newTab=true;
   // Select pages through the task's own URL/session, never through caller-supplied tab IDs.
@@ -149,7 +149,8 @@ class ApiAgent {
     const timer = setTimeout(() => controller.abort(), 15 * 60000);
     try {
       const dialogue = chat && app.store.data.messages.find(m=>m.id===run.queueId)?.pageContext?.goalMode;
-      const allTools = app.tools.listTools().map(apiBrowserCatalog);
+      const noBrowser=run.background&&app.jobs.list().find(j=>j.id===run.jobId)?.browserMode==='none';
+      const allTools = app.tools.listTools().filter(t=>!noBrowser||!['cb_browser','cb_maintenance'].includes(t.name)).map(apiBrowserCatalog);
       const catalog = dialogue ? allTools.filter(t => t.name === 'cb_goals') : allTools;
       let instructions = fs.readFileSync(path.resolve(__dirname, '../../templates/desktop-instructions.md'), 'utf8');
       instructions = instructions.replace(

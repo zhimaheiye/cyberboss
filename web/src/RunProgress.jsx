@@ -56,6 +56,7 @@ export default function RunProgress({ run, expanded = false, showLatestUpdate = 
     {run.modelRetry && <p className="progress-warning">Codex 重试 {run.modelRetry.count} 次 · {timestamp(run.modelRetry.at)} · {run.modelRetry.detail}</p>}
     {running&&idle>60000&&<p className="progress-warning"><CircleAlert size={14}/>已超过 1 分钟没有新事件；可能在等待工具或模型，不代表已经确认卡死。</p>}
     {showLatestUpdate && run.latestUpdate && <p className="run-latest">{run.latestUpdate}</p>}
+    {run.browserCleanup&&<p className="hint">{run.browserCleanup.status==='complete'?'浏览器临时页清理完成，保留必要页面':run.browserCleanup.error||'浏览器临时页清理未完全确认'}</p>}
     {run.verification&&<div className={run.verification.status==='incomplete'?'alert error':'hint'}><strong>{run.verification.status==='incomplete'?'核验未完成':'核验结论'}</strong><p>{run.verification.summary}</p>{run.verification.recovery&&<p>恢复依据：{run.verification.recovery}</p>}{run.retryAt&&<p>本轮安排重试：{new Date(run.retryAt).toLocaleString('zh-CN')}（当前安排以作业卡片为准）</p>}</div>}
     <details open={open} onToggle={e=>setOpen(e.currentTarget.open)}><summary>执行详情 · {run.steps?.length||0} 步{run.omittedSteps?`（更早 ${run.omittedSteps} 步已省略）`:''}</summary>
       {error&&<div className="alert error">{error}</div>}

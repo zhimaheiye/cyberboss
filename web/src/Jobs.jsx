@@ -88,6 +88,7 @@ export function JobEditor({ job, close, taskTitle }) {
   const [status, setStatus] = useState(job.status || (kind === 'reminder' ? 'active' : 'draft'));
   const statusEdited = useRef(false);
   const [instructions, setInstructions] = useState(job.instructions || '');
+  const [browserMode,setBrowserMode]=useState(job.browserMode??'allowed');
   const [notificationText, setNotificationText] = useState(job.notificationText ?? '');
   const [taskId, setTaskId] = useState(job.taskId || '');
   const [onlyIfOpen,setOnlyIfOpen]=useState(job.onlyIfTaskOpen === true);
@@ -128,7 +129,7 @@ export function JobEditor({ job, close, taskTitle }) {
     const minimumGapMinutes = reminder && (gap === '' || !Number.isFinite(Number(gap)) || Number(gap) < 0) ? job.minimumGapMinutes ?? 1440 : Number(gap);
     const advanced = taskReminder ? {} : Object.fromEntries(['contexts','todoVisibility','timezone','activeFrom','activeUntil','suppressUntil'].map(key=>[key,d.get(key)]));
     await api('jobs/save',{...job,...advanced,executor:external?'external':'main',externalAgent:d.get('externalAgent') ?? job.externalAgent,title:d.get('title'),kind,status,instructions,notificationText,taskId:taskId.trim(),schedule,
-      onlyIfTaskOpen:!!taskId.trim() && reminder && schedule.type==='once' && onlyIfOpen, notificationCadence:cadence,minimumGapMinutes});
+      onlyIfTaskOpen:!!taskId.trim() && reminder && schedule.type==='once' && onlyIfOpen, notificationCadence:cadence,minimumGapMinutes,browserMode});
     await refresh(); toast(taskReminder ? '到点提醒已保存' : '托管事项已保存'); close();
   }}>
     {taskReminder ? <p className="hint">关联待办 · {taskTitle}</p> : <Field label="事项名称" name="title" defaultValue={job.title||''} required maxLength={300}/>}
@@ -147,6 +148,7 @@ export function JobEditor({ job, close, taskTitle }) {
     {!reminder&&<div className="form-section"><Field label="执行方式"><select value={executor} onChange={e=>setExecutor(e.target.value)}><option value="main">工作台主 API · {state.mainApi?.mode==='api'?state.mainApi.model:'Codex'}</option><option value="external">外部 Agent 跟踪</option></select></Field>
       {external&&<Field label="外部 Agent 名称或任务链接" name="externalAgent" defaultValue={job.externalAgent||''} maxLength={200} hint="仅登记任务和进展，不派发指令。原排期保留，切回主 API 后才生效。"/>}
     </div>}
+    {!reminder&&!external&&<Field label="浏览器权限"><select value={browserMode} onChange={e=>setBrowserMode(e.target.value)}><option value="allowed">必要时使用，结束后清理临时页</option><option value="none">后台只读，不打开浏览器</option></select></Field>}
     {!external&&<div className="form-section">
       <h3>运行时间</h3>
       <ScheduleFields fields={fields} setFields={setFields} onPresetChange={changePreset}/>

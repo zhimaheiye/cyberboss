@@ -216,7 +216,7 @@ async function reviewResult({ app, run, client, config, signal, ensureActive, mo
 function readOnly(tool, args) {
   if (tool.startsWith('opentodo_')) return /^opentodo_(list|get|search|today)_/.test(tool);
   if (tool === 'cb_browser') return ['find_tab','snapshot','find','read_page','wait','list_tabs','list_browser_tabs','screenshot'].includes(args.action);
-  if (['cb_recall','cb_task_history'].includes(tool)) return true;
+  if (['cb_recall','cb_task_history','cb_public_read'].includes(tool)) return true;
   if (tool === 'cb_verification') return false;
   return ['list','get','history','schema','period','search','read','related','tasks','dialogue','overview','opportunities','quotas','status','preview','policy'].includes(args.action);
 }
