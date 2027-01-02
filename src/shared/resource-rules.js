@@ -4,6 +4,7 @@ const MINUTE = 60000;
 const DAY = 1440 * MINUTE;
 const units = { minute: MINUTE, hour:60*MINUTE, day:DAY, week:7*DAY };
 const own = (v,k) => Object.prototype.hasOwnProperty.call(v,k);
+const fmtQty = n => Number.isInteger(n) ? String(n) : String(Number(n.toFixed(3)));
 function requireObject(v, label) {
   if (!v || typeof v !== 'object' || Array.isArray(v)) throw new Error(label + '格式无效');
   return v;
@@ -94,11 +95,11 @@ function timeRules(input={}) {
 }
 const poolModes=['fixed','balance','percent','unlimited','reset','refill','rolling','status'];
 function poolRule(v) {
-  fields(v,['id','label','unit','mode','total','group','anchorAt','interval','amount'],'数量规则');
+  fields(v,['id','label','unit','mode','total','group','anchorAt','interval','amount','lowThreshold'],'数量规则');
   const id=text(v.id,'额度编号',80),label=text(v.label,'额度名称'),unit=text(v.unit||'','单位',40);
   if(!/^[\w-]+$/.test(id)||!label||!poolModes.includes(v.mode))throw new Error('额度编号、名称或模式无效');
   const out={id,label,unit:['unlimited','status'].includes(v.mode)?'':unit,mode:v.mode,group:text(v.group||id,'替代组',80)};
-  if(v.mode==='status'||v.mode==='unlimited')return out;
+  if(v.mode==='status'||v.mode==='unlimited'){if(v.lowThreshold!=null)throw new Error('此额度池不支持低余量提醒线');return out;}
   if(v.mode==='percent')out.total=100;
   else if(v.total!=null)out.total=number(v.total,'额度总量',{min:Number.EPSILON});
   if(['reset','rolling','refill'].includes(v.mode)&&out.total==null)throw new Error('此恢复方式需要总量或上限');
@@ -106,6 +107,7 @@ function poolRule(v) {
   if(v.mode==='rolling'&&!own(units,out.interval.unit))throw new Error('滚动窗口使用分钟、小时、天或周');
   if(v.mode==='reset')out.anchorAt=date(v.anchorAt,'首个重置起点');
   if(v.mode==='refill')out.amount=number(v.amount,'每次恢复量',{min:Number.EPSILON});
+  if(v.lowThreshold!=null)out.lowThreshold=number(v.lowThreshold,'低余量提醒线',{min:Number.EPSILON,...(v.mode==='percent'?{max:100}:{})});
   return out;
 }
 function poolState(pool, events, now, offset) {
@@ -114,14 +116,14 @@ function poolState(pool, events, now, offset) {
   const since=last?Date.parse(last.at):null;
   const spends=observations.filter(e=>e.type==='spend');
   let value=last?.value??null, next=null, known=last!=null;
-  if(pool.mode==='unlimited')return {...pool,remaining:null,known:true,unlimited:true,nextAt:null};
+  if(pool.mode==='unlimited')return {...pool,remaining:null,known:true,unlimited:true,low:false,nextAt:null};
   if(pool.mode==='status'){
     const lastStatus=observations.findLast(e=>e.type==='status');
-    if(!lastStatus)return {...pool,remaining:null,known:false,status:'unknown',available:null,nextAt:null,observedAt:null,recoverAt:null,recovered:false,derived:false};
-    if(lastStatus.status==='available')return {...pool,remaining:null,known:true,status:'available',available:true,nextAt:null,observedAt:lastStatus.at,recoverAt:null,recovered:false,derived:false};
+    if(!lastStatus)return {...pool,remaining:null,known:false,low:false,status:'unknown',available:null,nextAt:null,observedAt:null,recoverAt:null,recovered:false,derived:false};
+    if(lastStatus.status==='available')return {...pool,remaining:null,known:true,low:false,status:'available',available:true,nextAt:null,observedAt:lastStatus.at,recoverAt:null,recovered:false,derived:false};
     const recoverMs=lastStatus.recoverAt?Date.parse(lastStatus.recoverAt):NaN;
-    if(Number.isFinite(recoverMs)&&recoverMs<=now)return {...pool,remaining:null,known:true,status:'available',available:true,nextAt:null,observedAt:lastStatus.at,recoverAt:lastStatus.recoverAt,recovered:true,derived:true};
-    return {...pool,remaining:null,known:true,status:'unavailable',available:false,nextAt:Number.isFinite(recoverMs)?iso(recoverMs):null,observedAt:lastStatus.at,recoverAt:Number.isFinite(recoverMs)?iso(recoverMs):null,recovered:false,derived:false};
+    if(Number.isFinite(recoverMs)&&recoverMs<=now)return {...pool,remaining:null,known:true,low:false,status:'available',available:true,nextAt:null,observedAt:lastStatus.at,recoverAt:lastStatus.recoverAt,recovered:true,derived:true};
+    return {...pool,remaining:null,known:true,low:false,status:'unavailable',available:false,nextAt:Number.isFinite(recoverMs)?iso(recoverMs):null,observedAt:lastStatus.at,recoverAt:Number.isFinite(recoverMs)?iso(recoverMs):null,recovered:false,derived:false};
   }
   if(pool.mode==='rolling') {
     // A rolling limit is exact only after explicit zero-usage baseline. Do
@@ -152,7 +154,9 @@ function poolState(pool, events, now, offset) {
       if(value<pool.total)next=period(since,pool.interval,now,offset).end;
     }else value-=changes.reduce((sum,e)=>sum+e.value,0);
   }
-  return {...pool,remaining:known?Math.max(0,Math.min(pool.total??Infinity,value)):null,known,nextAt:iso(next),observedAt:last?.at??null,derived:['reset','refill','rolling'].includes(pool.mode)};
+  const remaining=known?Math.max(0,Math.min(pool.total??Infinity,value)):null;
+  const low=remaining!=null&&pool.lowThreshold!=null&&remaining<pool.lowThreshold;
+  return {...pool,remaining,known,low,nextAt:iso(next),observedAt:last?.at??null,derived:['reset','refill','rolling'].includes(pool.mode)};
 }
 function evaluate(record,now=Date.now()){
   const t=record.time||{offsetMinutes:480}, offset=t.offsetMinutes??480;
@@ -198,6 +202,12 @@ function evaluate(record,now=Date.now()){
   }
   if(t.checkAt){const when=Date.parse(t.checkAt);if(when<=now)notice.push('已到状态检查时间');else nextEvent(when,'状态检查');}
   const pools=(record.pools||[]).map(p=>poolState(p,events,now,offset));
+  for(const p of pools){
+    if(p.low){
+      const unitSuffix=p.unit?' '+p.unit:(p.mode==='percent'?'%':'');
+      notice.push(`${p.label} 低于提醒线（剩余 ${fmtQty(p.remaining)}${unitSuffix}，提醒线 ${fmtQty(p.lowThreshold)}${unitSuffix}）`);
+    }
+  }
   const poolUsable=p=>p.mode==='status'?(p.known&&p.available===true):(p.known&&(p.unlimited||p.remaining>0));
   const poolExhausted=p=>p.mode==='status'?(p.known&&p.available===false):(p.known&&!p.unlimited&&p.remaining<=0);
   const groups=new Map();

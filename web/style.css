@@ -739,6 +739,7 @@ dialog::backdrop { background:#1c2a235c; backdrop-filter:blur(3px); }
 .entitlement-value.is-warn { color:var(--warn-ink); }
 .entitlement-value.is-unknown { color:var(--muted); font-weight:500; }
 .entitlement-action { padding:2px 7px; font-size:12px; line-height:1.4; color:var(--accent); white-space:nowrap; }
+.entitlement-step { width:24px; height:24px; min-height:24px; padding:0; display:inline-grid; place-items:center; border-radius:6px; font-size:14px; font-weight:600; line-height:1; }
 .entitlement-meta { font-size:11px; color:var(--muted); font-variant-numeric:tabular-nums; }
 .resource-quota { background:var(--surface-subtle); border-radius:10px; padding:12px 14px; display:grid; gap:8px; min-width:0; font-variant-numeric:tabular-nums; }
 .resource-quota-head { display:flex; align-items:center; justify-content:space-between; gap:8px; min-width:0; }

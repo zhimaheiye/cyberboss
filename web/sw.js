@@ -1,4 +1,4 @@
-const CACHE = 'cyberboss-shell-v23';
+const CACHE = 'cyberboss-shell-v24';
 const NOTICES = 'cyberboss-notices-v1';
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(['/', '/app.js', '/style.css', '/views.css', '/graph.css', '/goals.css', '/habits.css', '/decision-matrix.css', '/icon.svg', '/manifest.webmanifest'])));

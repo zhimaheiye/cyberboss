@@ -1,5 +1,9 @@
 # 当前开发交接
 
+## 2027-01-02 · 个人资源中心低余量提醒线与快捷步进
+
+为[个人资源中心](../features/resources.md)数值型额度池新增可选 `lowThreshold`（绝对低余量提醒线，百分比池 0–100）、`lowOnly` 自定义视图筛选，以及卡片与详情页的快捷 `−` / `+` 步进（`observe` 登记 `spend` / `reading` 事实，`rolling` 仅支持 `−` 消耗）。低于提醒线自动标记 `low` 并汇入 `state.notice`、资源卡片、首页「今天」及 `resource:<id>` 事件基线。涉及 `src/shared/resource-rules.js`、`src/desktop/resources.js`、`web/src/Resources.jsx`、`web/style.css`、`web/sw.js`（升至 `v24`）、`templates/desktop-instructions.md` 与文档。未运行测试、类型检查、lint、语法检查、构建、重启或浏览器验收；待重启服务并强制刷新后验收。
+
 ## 2027-01-01 · 后台只读查询与临时网页清理
 
 新增 `cb_public_read` 匿名公网 HTTPS GET/公开检索，按来源回执和截断说明核验；复用既有额度后台读取。事项可在编辑页设为不打开浏览器，并在服务端限制执行；实际需交互的后台单轮有独立会话，结束释放时清理临时页，保留明确交付物、人工等待和非任务页面。实际任务及核销留本机。未运行项目测试、构建或浏览器交互验收；服务重启后新工具/权限生效。

@@ -13,9 +13,10 @@ const obsLabels={acquired:'已领取／购买',activated:'已激活',firstUse:'�
 const localInput=v=>v?new Date(Date.parse(v)+8*3600000).toISOString().slice(0,16):'';
 const timestamp=v=>v?new Date(v+':00+08:00').toISOString():null;
 const readNum=v=>v===''||v==null?null:Number(v);
+const formatQty=n=>typeof n==='number'&&Number.isFinite(n)?(Number.isInteger(n)?String(n):String(Number(n.toFixed(3)))):String(n??'');
 const dateText=v=>v?new Intl.DateTimeFormat('zh-CN',{year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',timeZone:'Asia/Shanghai',hourCycle:'h23'}).format(new Date(v)):'—';
 const emptyWindow=()=>({startDay:5,startTime:'20:00',endDay:6,endTime:'00:00'});
-const newPool=()=>({id:crypto.randomUUID(),mode:'balance',label:'',unit:'',total:null,group:'',interval:{count:1,unit:'day'},amount:1,anchorAt:null});
+const newPool=()=>({id:crypto.randomUUID(),mode:'balance',label:'',unit:'',total:null,lowThreshold:null,group:'',interval:{count:1,unit:'day'},amount:1,anchorAt:null});
 const newItem=()=>({kind:'resource',title:'',provider:'',description:'',tags:[],attributes:{},relatedIds:[],toolIds:[],quotaIds:[],time:{offsetMinutes:480},pools:[]});
 const saveCall=args=>api('resources',args);
 
@@ -49,6 +50,7 @@ function PoolEditor({pool,change,remove}){
       <Field label="单位（如次、小时、元）"><input value={pool.unit} onChange={e=>set('unit',e.target.value)}/></Field>
       {!['percent'].includes(pool.mode)&&<Field label="总量／上限（未知可空）"><input type="number" min="0.000001" step="any" value={pool.total??''} onChange={e=>set('total',readNum(e.target.value))}/></Field>}
     </div>}
+    {!['unlimited','status'].includes(pool.mode)&&<Field label={pool.mode==='percent'?'低余量提醒线（%，低于此值提醒，可空）':'低余量提醒线（低于此值提醒，可空）'}><input type="number" min="0" max={pool.mode==='percent'?'100':undefined} step="any" value={pool.lowThreshold??''} onChange={e=>set('lowThreshold',readNum(e.target.value))}/></Field>}
     {['reset','refill','rolling'].includes(pool.mode)&&<Duration value={pool.interval||{count:1,unit:'day'}} onChange={v=>set('interval',v)}/>}
     {pool.mode==='reset'&&<DateTime label="首个重置起点" value={pool.anchorAt} onChange={v=>set('anchorAt',v)}/>}
     {pool.mode==='refill'&&<Field label="每次恢复量"><input required type="number" min="0.000001" step="any" value={pool.amount??''} onChange={e=>set('amount',readNum(e.target.value))}/></Field>}
@@ -72,8 +74,9 @@ function Editor({item,data,close,saved}){
   return <Dialog title={item.id?'编辑个人资源':'新增个人资源'} onClose={close} wide><Form onSave={async()=>{
     const invalid=attributes.some(([k])=>!k.trim())||new Set(attributes.map(([k])=>k.trim())).size!==attributes.length;
     if(invalid)throw new Error('自定义属性名称不能为空或重复');
-    const pools=draft.pools.map(({id,label,mode,unit,total,group,anchorAt,interval,amount})=>({id,label,mode,unit:['unlimited','status'].includes(mode)?'':unit,group:group||id,
+    const pools=draft.pools.map(({id,label,mode,unit,total,lowThreshold,group,anchorAt,interval,amount})=>({id,label,mode,unit:['unlimited','status'].includes(mode)?'':unit,group:group||id,
       ...(!['percent','unlimited','status'].includes(mode)&&total!=null?{total}:{}),
+      ...(!['unlimited','status'].includes(mode)&&lowThreshold!=null&&lowThreshold>0?{lowThreshold}:{}),
       ...(['reset','refill','rolling'].includes(mode)?{interval}:{}),...(mode==='reset'?{anchorAt}:{}),...(mode==='refill'?{amount}:{})}));
     const {kind,title,provider,description,tags,time,quotaIds,relatedIds,toolIds,billing}=draft;
     const result=await saveCall({action:'save',id:item.id,version:item.version,requestId,item:{kind,title,provider,description,tags,time,pools,quotaIds,relatedIds,toolIds,billing:billing?.amount!=null?billing:null,attributes:Object.fromEntries(attributes.map(([k,v])=>[k.trim(),v])),...(rebind?{rebindQuota:true}:{})}});
@@ -168,7 +171,7 @@ function RecordFact({item,initial,close,saved}){
     <DateTime label="发生时间" value={at} onChange={setAt}/><Field label="记录依据或备注"><textarea name="note" rows={3}/></Field>
   </Form></Dialog>;
 }
-function ResourcesCard({item,click,onQuickStatus,onReauth,onRefreshQuota,refreshing=[],expanded=false,hideAsk=false}){
+function ResourcesCard({item,click,onQuickStatus,onQuickStep,steppingIds=[],onReauth,onRefreshQuota,refreshing=[],expanded=false,hideAsk=false}){
   const state=item.state;
   return <article className="panel resource-card">
     <div className="resource-card-head">
@@ -203,15 +206,24 @@ function ResourcesCard({item,click,onQuickStatus,onReauth,onRefreshQuota,refresh
             </small>}
           </div>;
         }
+        const valueText=p.unlimited?'不限量':p.known?formatQty(p.remaining)+(p.total!=null?' / '+formatQty(p.total):'')+(p.unit?' '+p.unit:''):'尚无读数';
+        const valueCls='entitlement-value '+(p.unlimited?'is-ok':!p.known?'is-unknown':p.low?'is-warn':'');
+        const canStep=onQuickStep&&!item.archived&&['balance','fixed','reset','refill','rolling'].includes(p.mode);
+        const busy=steppingIds.includes(item.id);
+        const canMinus=!busy&&p.known&&p.remaining>0;
+        const canPlus=p.mode!=='rolling'&&!busy&&(!p.known||p.total==null||p.remaining<p.total);
+        const thresholdMeta=p.lowThreshold!=null?('提醒线 < '+formatQty(p.lowThreshold)+(p.unit?' '+p.unit:p.mode==='percent'?'%':'')):null;
         return <div key={p.id} className="resource-entitlement">
           <div className="entitlement-row">
             <span className="entitlement-label">{p.label}</span>
-            <strong className={'entitlement-value '+(p.unlimited?'is-ok':p.known?'':'is-unknown')}>
-              {p.unlimited?'不限量':p.known?p.remaining+(p.total!=null?' / '+p.total:'')+(p.unit?' '+p.unit:''):'尚无读数'}
-            </strong>
+            {canStep?<div className="entitlement-right">
+              <Button className="secondary entitlement-step" disabled={!canMinus} aria-label={'减少 '+p.label} title="快捷 -1" onClick={()=>onQuickStep(item,p,-1)}>−</Button>
+              <strong className={valueCls}>{valueText}</strong>
+              {p.mode!=='rolling'&&<Button className="secondary entitlement-step" disabled={!canPlus} aria-label={'增加 '+p.label} title="快捷 +1" onClick={()=>onQuickStep(item,p,1)}>+</Button>}
+            </div>:<strong className={valueCls}>{valueText}</strong>}
           </div>
-          {(p.nextAt||p.observedAt||p.derived)&&<small className="entitlement-meta">
-            {[p.nextAt&&('下次变化：'+dateText(p.nextAt)),p.observedAt&&('最近登记：'+fmt(p.observedAt)),p.derived&&'按规则与事实计算'].filter(Boolean).join(' · ')}
+          {(thresholdMeta||p.nextAt||p.observedAt||p.derived)&&<small className="entitlement-meta">
+            {[thresholdMeta,p.nextAt&&('下次变化：'+dateText(p.nextAt)),p.observedAt&&('最近登记：'+fmt(p.observedAt)),p.derived&&'按规则与事实计算'].filter(Boolean).join(' · ')}
           </small>}
         </div>;
       })}
@@ -248,11 +260,11 @@ function ResourcesCard({item,click,onQuickStatus,onReauth,onRefreshQuota,refresh
     {!hideAsk&&<div className="resource-card-foot"><Button onClick={click}>详情</Button><AskAbout id={item.id} title={item.title}/></div>}
   </article>;
 }
-function Details({item,data,close,edit,observe,onQuickStatus,onReauth,onRefreshQuota,refreshing,saved}){
+function Details({item,data,close,edit,observe,onQuickStatus,onQuickStep,steppingIds,onReauth,onRefreshQuota,refreshing,saved}){
   const {openGraph,openTool,assistWith}=useWorkbench();
   const [name,setName]=useState('');
   return <Dialog title={item.title} onClose={close} wide>
-    <ResourcesCard item={item} click={edit} onQuickStatus={onQuickStatus} onReauth={onReauth} onRefreshQuota={onRefreshQuota} refreshing={refreshing} expanded hideAsk/>
+    <ResourcesCard item={item} click={edit} onQuickStatus={onQuickStatus} onQuickStep={onQuickStep} steppingIds={steppingIds} onReauth={onReauth} onRefreshQuota={onRefreshQuota} refreshing={refreshing} expanded hideAsk/>
     <div className="actions"><Button onClick={()=>{close();assistWith(item.id,item.title);}}>让 AI 处理</Button><Button onClick={edit}>编辑定义</Button><Button onClick={observe}>登记事实</Button>
       <Button onClick={async()=>saved(await saveCall({action:'archive',id:item.id,version:item.version,archived:!item.archived}))}>{item.archived?'恢复':'归档'}</Button></div>
     <h3>关联</h3>{item.relatedIds.map(id=><p key={id}>{data.items.find(x=>x.id===id)?.title||id}</p>)}{item.toolIds.map(id=><Button key={id} onClick={()=>{close();return openTool(id);}}>打开关联工具 · {id.slice(-6)}</Button>)}<Connections sourceRef={'resource:'+encodeURIComponent(item.id)} title={item.title}/><Button onClick={()=>{close();openGraph('resource:'+encodeURIComponent(item.id));}}>关系图谱</Button>
@@ -268,6 +280,7 @@ export default function Resources({entry,closeEntry}){
   const {state,refresh,toast,go}=useWorkbench();
   const [data,setData]=useState(null),[error,setError]=useState(''),[tab,setTab]=useState('overview'),[query,setQuery]=useState(''),[includeArchived,setArchived]=useState(false);
   const [dialog,setDialog]=useState(null),[selected,setSelected]=useState(null),[filter,setFilter]=useState({}),[viewName,setViewName]=useState('');
+  const [steppingIds,setSteppingIds]=useState([]);
   const quotas=useQuotas(true);
   useEffect(()=>{let live=true;const load=()=>api('resources').then(r=>{if(live){setData(r);setError('');}}).catch(e=>{if(live)setError(e.message);});load();const timer=setInterval(load,60000);return()=>{live=false;clearInterval(timer);};},[state.resourceRevision,state.quotaRevision,state.toolboxRevision]);
   useEffect(()=>{if(entry)setSelected(entry);},[entry]);
@@ -277,7 +290,8 @@ export default function Resources({entry,closeEntry}){
     (!filter.query||[i.title,i.provider,i.description,...i.tags].join(' ').toLowerCase().includes(filter.query.toLowerCase()))&&
     (filter.expiresWithinDays==null||Date.parse(i.state.expiresAt)>=Date.now()&&Date.parse(i.state.expiresAt)<=Date.now()+filter.expiresWithinDays*86400000)&&
     (filter.minPercent==null||i.state.pools.some(p=>p.known&&p.total&&p.remaining/p.total*100>=filter.minPercent)||i.quotas.some(q=>q.card&&!q.card.status&&q.card.windows?.some(w=>w.remaining>=filter.minPercent)))&&
-    (filter.unusedDays==null||(() => {const e=i.events.findLast(e=>['spend','firstUse'].includes(e.type));return e&&Date.now()-Date.parse(e.at)>=filter.unusedDays*86400000;})()));
+    (filter.unusedDays==null||(() => {const e=i.events.findLast(e=>['spend','firstUse'].includes(e.type));return e&&Date.now()-Date.parse(e.at)>=filter.unusedDays*86400000;})())&&
+    (!filter.lowOnly||i.state.pools.some(p=>p.low)));
   const pct=i=>Math.max(-1,...i.state.pools.filter(p=>p.known&&p.total).map(p=>p.remaining/p.total));
   if(filter.sort==='remaining')filtered.sort((a,b)=>pct(b)-pct(a));
   else if(filter.sort==='title')filtered.sort((a,b)=>a.title.localeCompare(b.title,'zh'));
@@ -295,6 +309,33 @@ export default function Resources({entry,closeEntry}){
   const refreshQuotaSource=async source=>{
     try{await quotas.update({action:'refresh',source});}
     catch(e){toast(e.message,true);}
+  };
+  const quickStep=async(rec,pool,delta)=>{
+    if(steppingIds.includes(rec.id))return;
+    let event;
+    if(delta<0){
+      if(!pool.known||pool.remaining<=0)return;
+      const step=Math.round(Math.min(1,pool.remaining)*1000)/1000;
+      event={type:'spend',poolId:pool.id,value:step,note:'快捷 -'+formatQty(step),requestId:crypto.randomUUID()};
+    }else{
+      if(pool.mode==='rolling')return;
+      const base=pool.known?pool.remaining:0;
+      const rawNext=Math.round((base+1)*1000)/1000;
+      const next=pool.total!=null?Math.min(pool.total,rawNext):rawNext;
+      if(pool.known&&next<=base)return;
+      event={type:'reading',poolId:pool.id,value:next,note:'快捷 +1',requestId:crypto.randomUUID()};
+    }
+    setSteppingIds(ids=>[...ids,rec.id]);
+    try{
+      await saveCall({action:'observe',id:rec.id,version:rec.version,event});
+      setData(await api('resources'));
+      await refresh();
+      toast(`${pool.label} ${delta<0?'已 -'+formatQty(event.value):'已更新为 '+formatQty(event.value)}`);
+    }catch(e){
+      toast(e.message,true);
+    }finally{
+      setSteppingIds(ids=>ids.filter(id=>id!==rec.id));
+    }
   };
   const availableCount=active.filter(i=>i.state.availability==='available').length;
   const attentionCount=active.filter(i=>i.state.availability!=='available'||i.state.notice.length||i.quotas.some(q=>!q.valid||q.card?.status)).length;
@@ -324,12 +365,13 @@ export default function Resources({entry,closeEntry}){
           <Choice label="状态" value={filter.status||''} options={{'':'不限',...statuses}} onChange={status=>setFilter(o=>({...o,status}))}/>
         </div>
         <div className="resource-filter-nums">{Object.entries({expiresWithinDays:'未来几天到期',minPercent:'最低剩余百分比',unusedDays:'未用天数下限'}).map(([k,label])=><Field key={k} label={label}><input type="number" min="0" max={k==='minPercent'?100:36500} value={filter[k]??''} onChange={e=>setFilter(o=>({...o,[k]:readNum(e.target.value)}))}/></Field>)}</div>
-        <div className="input-action"><input value={viewName} onChange={e=>setViewName(e.target.value)} placeholder="输入视图名称以保存"/><Button onClick={async()=>{await saveCall({action:'saveView',item:{title:viewName,filter:{...filter,query}}});setData(await api('resources'));toast('已保存视图');}}>保存视图</Button></div>
+        <label className="check"><input type="checkbox" checked={!!filter.lowOnly} onChange={e=>setFilter(o=>({...o,lowOnly:e.target.checked?true:undefined}))}/>仅显示低于提醒线</label>
+        <div className="input-action"><input value={viewName} onChange={e=>setViewName(e.target.value)} placeholder="输入视图名称以保存"/><Button onClick={async()=>{const {lowOnly,...restFilter}=filter;await saveCall({action:'saveView',item:{title:viewName,filter:{...restFilter,...(lowOnly?{lowOnly:true}:{}),query}}});setData(await api('resources'));toast('已保存视图');}}>保存视图</Button></div>
       </div>}
-      {tab==='history'?active.flatMap(i=>i.events.map(e=>({...e,title:i.title,resourceId:i.id,pools:i.pools}))).sort((a,b)=>b.at.localeCompare(a.at)).map(e=><article className="panel resource-event" key={e.id}><Button className="text-button" onClick={()=>setSelected(e.resourceId)}>{e.title}</Button><strong>{formatEventTitle(e,e.pools)}</strong><small>{dateText(e.at)} · {e.source}</small><p>{e.note}</p></article>):<div className="resource-grid">{items.map(i=><ResourcesCard key={i.id} item={i} click={()=>setSelected(i.id)} onQuickStatus={(rec,pool)=>setDialog({observe:rec,initial:{type:'status',poolId:pool.id}})} onReauth={reauthAntigravity} onRefreshQuota={refreshQuotaSource} refreshing={refreshing}/>)}</div>}
+      {tab==='history'?active.flatMap(i=>i.events.map(e=>({...e,title:i.title,resourceId:i.id,pools:i.pools}))).sort((a,b)=>b.at.localeCompare(a.at)).map(e=><article className="panel resource-event" key={e.id}><Button className="text-button" onClick={()=>setSelected(e.resourceId)}>{e.title}</Button><strong>{formatEventTitle(e,e.pools)}</strong><small>{dateText(e.at)} · {e.source}</small><p>{e.note}</p></article>):<div className="resource-grid">{items.map(i=><ResourcesCard key={i.id} item={i} click={()=>setSelected(i.id)} onQuickStatus={(rec,pool)=>setDialog({observe:rec,initial:{type:'status',poolId:pool.id}})} onQuickStep={quickStep} steppingIds={steppingIds} onReauth={reauthAntigravity} onRefreshQuota={refreshQuotaSource} refreshing={refreshing}/>)}</div>}
       {!items.length&&tab!=='history'&&<Empty>通过页面右上角「让 AI 帮我」直接口述资源，或点新增手动录入。</Empty>}
     </>}
-    {selected&&item&&!dialog&&<Details key={item.id} item={item} data={data} close={close} edit={()=>setDialog({edit:item})} observe={()=>setDialog({observe:item})} onQuickStatus={(rec,pool)=>setDialog({observe:rec,initial:{type:'status',poolId:pool.id}})} onReauth={reauthAntigravity} onRefreshQuota={refreshQuotaSource} refreshing={refreshing} saved={saved}/>}
+    {selected&&item&&!dialog&&<Details key={item.id} item={item} data={data} close={close} edit={()=>setDialog({edit:item})} observe={()=>setDialog({observe:item})} onQuickStatus={(rec,pool)=>setDialog({observe:rec,initial:{type:'status',poolId:pool.id}})} onQuickStep={quickStep} steppingIds={steppingIds} onReauth={reauthAntigravity} onRefreshQuota={refreshQuotaSource} refreshing={refreshing} saved={saved}/>}
     {dialog?.edit&&<Editor key={dialog.edit.id||'new'} item={dialog.edit} data={data} close={()=>setDialog(null)} saved={saved}/>}
     {dialog?.observe&&<RecordFact key={dialog.observe.id+(dialog.initial?.poolId||'')} item={dialog.observe} initial={dialog.initial} close={()=>setDialog(null)} saved={saved}/>}
   </section>;

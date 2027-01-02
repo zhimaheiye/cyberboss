@@ -11,8 +11,8 @@ const capabilities={
   version:1,
   entity:{kind:kinds,title:'required string',description:'optional text',provider:'optional text',tags:'string[]',attributes:'string values by field name',billing:'optional {amount,currency}; only recorded cost, no payment',relatedIds:'existing resource/subscription/account IDs',toolIds:'existing toolbox IDs',quotaIds:'existing quota card IDs (identity bound at save)',archived:'boolean'},
   time:{offsetMinutes:'default 480; fixed UTC offset, for recurring windows and calendar arithmetic',startAt:'ISO timestamp with timezone',expiresAt:'ISO timestamp with timezone',duration:{anchor:['acquired','activated','firstUse','startAt'],count:'positive integer',unit:['minute','hour','day','week','month','year']},claimWindow:{startDay:'0 Sunday to 6 Saturday',startTime:'HH:mm',endDay:'0-6',endTime:'HH:mm'},useWindow:'same structure as claimWindow',requireClaim:'boolean: a claim is a real acquired observation, never automatic',renewAt:'ISO timestamp',renewEvery:{count:'positive integer',unit:['minute','hour','day','week','month','year']},checkAt:'ISO timestamp',graceMinutes:'nonnegative integer'},
-  quantity:{pools:'array; zero or more',pool:{id:'stable unique ASCII key',label:'string',unit:'string',mode:rules.poolModes,total:'optional or required for reset/refill/rolling; percent fixed at 100',group:'same group = alternatives, different groups = all must be usable; omit for independent',anchorAt:'reset anchor ISO',interval:'positive {count,unit}',amount:'refill quantity per interval'},observations:'reading calibrates a pool; spend records actual consumption (rolling requires reading=total to establish baseline); status records available/unavailable for mode:status pools with optional recoverAt ISO timestamp'},
-  view:{title:'string',kind:kinds,query:'text filter',status:'derived availability',expiresWithinDays:'number',minPercent:'number 0-100',unusedDays:'minimum days since known use',sort:['expiry','remaining','title','updated']},
+  quantity:{pools:'array; zero or more',pool:{id:'stable unique ASCII key',label:'string',unit:'string',mode:rules.poolModes,total:'optional or required for reset/refill/rolling; percent fixed at 100',lowThreshold:'optional positive number; triggers notice/homepage alert when remaining < lowThreshold (numeric pools only)',group:'same group = alternatives, different groups = all must be usable; omit for independent',anchorAt:'reset anchor ISO',interval:'positive {count,unit}',amount:'refill quantity per interval'},observations:'reading calibrates a pool; spend records actual consumption (rolling requires reading=total to establish baseline); status records available/unavailable for mode:status pools with optional recoverAt ISO timestamp'},
+  view:{title:'string',kind:kinds,query:'text filter',status:'derived availability',expiresWithinDays:'number',minPercent:'number 0-100',unusedDays:'minimum days since known use',lowOnly:'optional boolean; only resources with any pool below lowThreshold',sort:['expiry','remaining','title','updated']},
   usage:'Call schema, then list/get. Save only the fields being changed plus the current version. Omit unknown dimensions; record facts using observe and a stable requestId, not invented observations. Manual facts and external quota snapshots are separate. This tool does not pay, claim, activate, use credentials or change model routing.'
 };
 const stringArray=(value,label)=>{
@@ -42,6 +42,7 @@ function matches(record,filter,now=Date.now()){
     const used=record.events.findLast(e=>['spend','firstUse'].includes(e.type));
     if(!used||now-Date.parse(used.at)<filter.unusedDays*86400000)return false;
   }
+  if(filter.lowOnly&&!record.state.pools.some(p=>p.low))return false;
   return true;
 }
 class Resources{
@@ -169,10 +170,11 @@ class Resources{
       if(definition.kind!==undefined&&!kinds.includes(definition.kind))throw new Error('类型无效');
       value={definition:{...definition,time:timeRules(definition.time||{}),pools:(definition.pools||[]).map(poolRule)}};
     }else{
-      const f=fields(args.item.filter||{},['kind','query','status','expiresWithinDays','minPercent','unusedDays','sort'],'筛选');
+      const f=fields(args.item.filter||{},['kind','query','status','expiresWithinDays','minPercent','unusedDays','lowOnly','sort'],'筛选');
       if(f.kind&&!kinds.includes(f.kind))throw new Error('对象类型无效');
       if(f.sort&&!capabilities.view.sort.includes(f.sort))throw new Error('排序方式无效');
       if(f.query!==undefined)text(f.query,'筛选关键词');
+      if(f.lowOnly!==undefined&&typeof f.lowOnly!=='boolean')throw new Error('lowOnly 须为布尔值');
       for(const key of ['expiresWithinDays','minPercent','unusedDays'])if(f[key]!=null)number(f[key],key,{max:key==='minPercent'?100:36500});
       value={filter:f};
     }
